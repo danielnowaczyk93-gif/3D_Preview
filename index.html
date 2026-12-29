@@ -8,9 +8,10 @@
 <title>Animowany 3D podgląd produktu drukarskiego</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
+<!-- PDF.js i pako ładują się dopiero przy pierwszym wgraniu pliku (ensureLibs),
+     żeby start podglądu nie czekał na CDN -->
 <style>
 :root{
   color-scheme: light dark;
@@ -49,7 +50,12 @@ header.top{max-width:1280px;margin:0 auto;padding:20px 20px 4px}
 .cmyk-bar .y{background:var(--y)} .cmyk-bar .k{background:var(--k)}
 header.top h1{font-size:clamp(1.45rem,3.4vw,2.2rem);line-height:1.12;margin:0 0 8px;font-weight:800;letter-spacing:-.01em}
 header.top p{margin:0;color:var(--muted);max-width:72ch;line-height:1.5}
-.spec-chips{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 4px}
+.product-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:18px 0 0}
+.product-row label{font-weight:800;font-size:1rem}
+#productSelect{font-family:inherit;font-weight:700;font-size:1rem;min-height:2.75rem;padding:9px 14px;border-radius:11px;max-width:100%}
+.layout-note{margin:12px 0 0;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 16px;line-height:1.55;font-size:.92rem;max-width:96ch}
+.layout-note b{font-weight:800}
+.spec-chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}
 .chip{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:7px 13px;font-size:.86rem;font-weight:600}
 .chip b{font-family:"IBM Plex Mono",monospace;font-weight:600}
 
@@ -65,42 +71,55 @@ main{max-width:1280px;margin:0 auto;padding:16px 20px 48px;display:grid;grid-tem
 
 /* ---------- 3D stage ---------- */
 .stage{
-  --pw:min(300px,40vw);
+  --pw:min(300px,40vw); --ph:calc(var(--pw)*1.4142);
   position:relative;overflow:hidden;border-radius:16px 16px 0 0;
-  height:calc(var(--pw)*1.4142 + 130px);min-height:430px;
+  height:clamp(440px,58vh,620px);min-height:440px;
   background:var(--stage-bg);touch-action:none;cursor:move;user-select:none;-webkit-user-select:none;
   perspective:1500px;
 }
-@media (max-width:920px){.stage{--pw:min(300px,43vw);min-height:400px}}
+@media (max-width:920px){.stage{height:clamp(400px,56vh,540px);min-height:400px}}
 .stage.measure-mode{cursor:crosshair!important}
 .stage .floor-shadow{
-  position:absolute;left:50%;top:calc(50% + var(--pw)*.78);width:calc(var(--pw)*1.7);height:44px;
+  position:absolute;left:50%;top:calc(50% + var(--ph)*.56);width:calc(var(--pw)*1.7);height:44px;
   transform:translate(-50%,0);background:radial-gradient(50% 50% at 50% 50%,rgba(0,0,0,.42),rgba(0,0,0,0) 70%);
   filter:blur(6px);pointer-events:none;
 }
 .book-wrap{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d}
 .book{position:absolute;left:0;top:0;width:0;height:0;transform-style:preserve-3d}
 .leaf{
-  position:absolute;left:0;top:calc(var(--pw)*-.7071);width:var(--pw);height:calc(var(--pw)*1.4142);
+  --lw:var(--pw);
+  position:absolute;left:0;top:calc(var(--ph)/-2);width:var(--lw);height:var(--ph);
   transform-origin:left center;transform-style:preserve-3d;will-change:transform;
 }
-/* kartka podzielona na segmenty — zagięcie rogu (page curl) */
-.seg{position:absolute;transform-style:preserve-3d;will-change:transform}
+.leaf.hinge-right{transform-origin:right center}
+/* kartka podzielona na segmenty — zagięcie rogu (page curl).
+   Bez will-change na segmentach: setki wymuszonych warstw rasteryzowały się
+   w skali 1:1 i przy zoomie/perspektywie dawały ząbkowane krawędzie. */
+.seg{position:absolute;transform-style:preserve-3d}
 .face{
   position:absolute;inset:0;overflow:hidden;background-color:#fff;background-repeat:no-repeat;
-  background-size:calc(var(--pw)) calc(var(--pw)*1.4142);
+  background-size:var(--lw) var(--ph);
   backface-visibility:hidden;-webkit-backface-visibility:hidden;
 }
 .face.back{transform:rotateY(180deg)}
-.face::after{content:"";position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
-.face.front::after{opacity:var(--shf,0)}
-.face.back::after{opacity:var(--shb,0)}
-.face.edge::before{content:"";position:absolute;top:0;bottom:0;width:2px;background:rgba(0,0,0,.28);pointer-events:none;z-index:1}
-.face.front.edge::before{right:0}.face.back.edge::before{left:0}
+/* cieniowanie gradientem w obrębie segmentu (wartości na obu krawędziach),
+   zamiast stałej kryjącej warstwy — brak schodków jasności między segmentami */
+.face::after{content:"";position:absolute;inset:0;pointer-events:none}
+.face.front::after{background:linear-gradient(90deg,rgba(0,0,0,var(--shf,0)),rgba(0,0,0,var(--shf2,var(--shf,0))))}
+.face.back::after{background:linear-gradient(90deg,rgba(0,0,0,var(--shb,0)),rgba(0,0,0,var(--shb2,var(--shb,0))))}
+/* miękka krawędź wolnego brzegu (gradient, nie twarda kreska) */
+.face.edge::before{content:"";position:absolute;top:0;bottom:0;width:4px;pointer-events:none;z-index:1}
+.face.front.edge::before{right:0;background:linear-gradient(90deg,rgba(0,0,0,0),rgba(0,0,0,.20))}
+.face.back.edge::before{left:0;background:linear-gradient(270deg,rgba(0,0,0,0),rgba(0,0,0,.20))}
+.leaf.hinge-right .face.front.edge::before{left:0;right:auto;background:linear-gradient(270deg,rgba(0,0,0,0),rgba(0,0,0,.20))}
+.leaf.hinge-right .face.back.edge::before{right:0;left:auto;background:linear-gradient(90deg,rgba(0,0,0,0),rgba(0,0,0,.20))}
 .leaf-shade{position:absolute;top:0;bottom:0;left:0;width:9%;pointer-events:none;
   backface-visibility:hidden;-webkit-backface-visibility:hidden}
 .leaf-shade.front{transform:translateZ(1.5px);background:linear-gradient(90deg,rgba(0,0,0,.20),rgba(0,0,0,0))}
 .leaf-shade.back{transform:rotateY(180deg) translateZ(1.5px);background:linear-gradient(270deg,rgba(0,0,0,.20),rgba(0,0,0,0))}
+.leaf.hinge-right .leaf-shade{left:auto;right:0}
+.leaf.hinge-right .leaf-shade.front{background:linear-gradient(270deg,rgba(0,0,0,.20),rgba(0,0,0,0))}
+.leaf.hinge-right .leaf-shade.back{background:linear-gradient(90deg,rgba(0,0,0,.20),rgba(0,0,0,0))}
 /* zagięty róg-podpowiedź (jak w gazetkach) na wolnej krawędzi wierzchniej strony */
 .dogear{
   position:absolute;right:0;bottom:0;width:34px;height:34px;z-index:3;pointer-events:none;opacity:0;
@@ -109,6 +128,9 @@ main{max-width:1280px;margin:0 auto;padding:16px 20px 48px;display:grid;grid-tem
   background:linear-gradient(135deg,rgba(0,0,0,.38) 47%,#f2f2ee 54%,#c9c9c1 100%);
   filter:drop-shadow(-3px -3px 4px rgba(0,0,0,.28));
 }
+.leaf.hinge-right .dogear{right:auto;left:0;clip-path:polygon(100% 100%,0 0,0 100%);
+  background:linear-gradient(225deg,rgba(0,0,0,.38) 47%,#f2f2ee 54%,#c9c9c1 100%);
+  filter:drop-shadow(3px -3px 4px rgba(0,0,0,.28))}
 .dogear.front{transform:translateZ(1.8px)}
 .dogear.back{transform:rotateY(180deg) translateZ(1.8px)}
 .dogear.show{opacity:.96;animation:dogearPulse 2.4s ease-in-out infinite}
@@ -118,6 +140,25 @@ main{max-width:1280px;margin:0 auto;padding:16px 20px 48px;display:grid;grid-tem
 .stage.rulers-on .ruler{display:block}
 #rulerH{top:0;left:0;width:100%;height:26px}
 #rulerV{top:0;left:0;width:34px;height:100%}
+/* broszura/katalog: blok stron, grzbiet, big otwierający, okładka płasko */
+.page-block{position:absolute;top:calc(var(--ph)/-2);height:var(--ph);pointer-events:none;display:none;
+  background:repeating-linear-gradient(90deg,#fdfdfa 0 2px,#d9d9d2 2px 3px);
+  border:1px solid rgba(0,0,0,.18);transform-style:preserve-3d}
+.spine-bulge{position:absolute;top:calc(var(--ph)/-2);height:var(--ph);pointer-events:none;display:none;
+  border-radius:50%/6px;background:linear-gradient(90deg,rgba(0,0,0,.34),rgba(255,255,255,.20) 38%,rgba(0,0,0,.10) 62%,rgba(0,0,0,.38));
+  background-color:#e8e8e2;box-shadow:inset 0 0 0 1px rgba(0,0,0,.16)}
+.hinge-strip{position:absolute;top:calc(var(--ph)/-2);height:var(--ph);pointer-events:none;display:none;
+  background-color:#fff;background-repeat:no-repeat;backface-visibility:hidden;-webkit-backface-visibility:hidden;
+  box-shadow:inset -1.5px 0 0 rgba(0,0,0,.28)}
+.flat-cover{position:absolute;top:calc(var(--ph)/-2);height:var(--ph);display:none;
+  background-color:#fff;background-repeat:no-repeat;background-size:100% 100%;
+  box-shadow:0 10px 28px rgba(0,0,0,.28);backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.flat-cover .crease{position:absolute;top:0;bottom:0;width:0;border-left:1.5px dashed var(--accent);opacity:.75;pointer-events:none}
+.flat-cover .crease.spine{border-left-style:solid;opacity:.45}
+.book-nav{display:none;align-items:center;gap:10px;flex-wrap:wrap}
+.book-nav.on{display:flex}
+.book-nav select{flex:1;min-width:170px;font-family:inherit;font-weight:600}
+.dropzone .dz-label{font-size:.8rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin-bottom:6px}
 .fold-guide{position:absolute;z-index:5;pointer-events:none;display:none;
   border-left:1.5px dashed var(--accent);opacity:.4}
 /* linia pomiarowa na canvasie w najwyższej warstwie sceny (nad 3D i miarkami) */
@@ -265,14 +306,26 @@ footer{max-width:1280px;margin:0 auto;padding:0 20px 36px;color:var(--muted);fon
 <body>
 <header class="top">
   <div class="cmyk-bar" aria-hidden="true"><span class="c"></span><span class="m"></span><span class="y"></span><span class="k"></span></div>
-  <h1>Ulotka A3 składana do A4 — podgląd 3D i preflight PDF</h1>
-  <p>Wgraj plik PDF, a moduł pokaże animowane składanie arkusza i sprawdzi przygotowanie do druku: format, spady, rozdzielczość i przestrzeń barw obrazów, osadzenie fontów, małe czcionki w kolorach wieloskładnikowych oraz sumę farb (TAC). Wszystko liczone jest lokalnie w przeglądarce — plik nie jest nigdzie wysyłany.</p>
-  <div class="spec-chips">
-    <span class="chip">Arkusz <b>420 × 297 mm</b> (A3 poziomo)</span>
-    <span class="chip">Po złożeniu <b>210 × 297 mm</b> (A4)</span>
-    <span class="chip">Panele <b>1 okładka · 2–3 środek · 4 tył</b></span>
-    <span class="chip">Akceptowane układy: <b>2 strony A3</b> albo <b>4 strony A4</b></span>
+  <h1 id="productTitle">Ulotka 2×A4 składana do A4 — podgląd 3D i preflight PDF</h1>
+  <p>Wybierz produkt, wgraj plik PDF, a moduł pokaże animowane składanie arkusza i sprawdzi przygotowanie do druku: format, spady, rozdzielczość i przestrzeń barw obrazów, osadzenie fontów, małe czcionki w kolorach wieloskładnikowych oraz sumę farb (TAC). Wszystko liczone jest lokalnie w przeglądarce — plik nie jest nigdzie wysyłany.</p>
+  <div class="product-row">
+    <label for="productSelect">Produkt</label>
+    <select id="productSelect" aria-label="Wybierz produkt">
+      <option value="half" selected>Ulotka 2×A4 składana do A4</option>
+      <option value="dlC">Ulotka 3×DL składana w C</option>
+      <option value="dlZ">Ulotka 3×DL składana w Z</option>
+      <option value="a4C">Ulotka 3×A4 składana w C</option>
+      <option value="a4Z">Ulotka 3×A4 składana w Z</option>
+      <option value="brochure">Broszura A4 zszywana</option>
+      <option value="catalog">Katalog klejony A4</option>
+    </select>
+    <span id="pageCountWrap" style="display:none;align-items:center;gap:10px">
+      <label for="pageCountSelect">Strony wnętrza</label>
+      <select id="pageCountSelect" aria-label="Liczba stron wnętrza"></select>
+    </span>
   </div>
+  <div class="layout-note" id="layoutNote"></div>
+  <div class="spec-chips" id="specChips"></div>
 </header>
 
 <main>
@@ -282,11 +335,19 @@ footer{max-width:1280px;margin:0 auto;padding:0 20px 36px;color:var(--muted);fon
         <div class="floor-shadow" id="floorShadow"></div>
         <div class="book-wrap" id="bookWrap">
           <div class="book" id="book">
+            <div class="page-block" id="blockLeft"></div>
+            <div class="page-block" id="blockRight"></div>
+            <div class="spine-bulge" id="spineBulge"></div>
+            <div class="leaf" id="leafD"></div>
             <div class="leaf" id="leafB"></div>
+            <div class="hinge-strip" id="hingeStrip"></div>
+            <div class="leaf" id="leafC"></div>
             <div class="leaf" id="leafA"></div>
+            <div class="flat-cover" id="flatCover"></div>
           </div>
         </div>
         <div class="fold-guide" id="foldGuide"></div>
+        <div class="fold-guide" id="foldGuide2"></div>
         <canvas class="ruler" id="rulerH" aria-hidden="true"></canvas>
         <canvas class="ruler" id="rulerV" aria-hidden="true"></canvas>
         <canvas id="measureCanvas" aria-hidden="true"></canvas>
@@ -312,6 +373,11 @@ footer{max-width:1280px;margin:0 auto;padding:0 20px 36px;color:var(--muted);fon
           <button class="btn preset" type="button" data-preset="back">Tył<br>(strona 4)</button>
           <button class="btn preset" type="button" data-preset="spread">Rozkładówka<br>zewnętrzna</button>
         </div>
+        <div class="book-nav" id="bookNav">
+          <button class="btn" id="prevSpread" type="button">← Poprzednia</button>
+          <select id="spreadSelect" aria-label="Wybierz rozkładówkę"></select>
+          <button class="btn" id="nextSpread" type="button">Następna →</button>
+        </div>
         <div class="ctl-row">
           <label for="zoomSlider">Zoom</label>
           <input type="range" id="zoomSlider" min="55" max="170" value="100" step="1" aria-label="Powiększenie podglądu">
@@ -324,10 +390,7 @@ footer{max-width:1280px;margin:0 auto;padding:0 20px 36px;color:var(--muted);fon
           <button class="btn" id="measureBtn" type="button" aria-pressed="false">Pomiar</button>
           <span class="legend" style="flex:1;min-width:180px">LPM na rogu strony = przewracanie · LPM na tle = obrót · klik kółkiem myszy = tryb pomiaru (widok prostuje się automatycznie; przytrzymaj LPM, puść — linia znika) · miarki w mm</span>
         </div>
-        <div class="legend" id="panelLegend">
-          <span><b>1</b> okładka</span><span><b>2</b> środek lewy</span><span><b>3</b> środek prawy</span><span><b>4</b> tył</span>
-          <span id="legendNote">— panele zastępcze, jeszcze bez pliku</span>
-        </div>
+        <div class="legend" id="panelLegend"></div>
       </div>
     </section>
   </div>
@@ -336,11 +399,19 @@ footer{max-width:1280px;margin:0 auto;padding:0 20px 36px;color:var(--muted);fon
     <section class="card" id="uploadCard" aria-label="Wgrywanie pliku">
       <div class="card-head"><h2>Plik PDF</h2><span class="sub">przetwarzanie lokalne</span></div>
       <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Wybierz plik PDF lub upuść go tutaj">
-        <div class="big">Upuść PDF tutaj albo kliknij, aby wybrać</div>
-        <div class="small">2 strony A3 (rozkładówka zewnętrzna + wewnętrzna) albo 4 strony A4 w kolejności 1–4.<br>Jedna strona A3 też zadziała — środek pokażemy jako pusty i zgłosimy brak drugiej strony.</div>
+        <div class="dz-label" id="dropLabel" style="display:none">Okładka</div>
+        <div class="big" id="dropTitle">Upuść PDF tutaj albo kliknij, aby wybrać</div>
+        <div class="small" id="dropHint"></div>
         <input type="file" id="fileInput" accept="application/pdf,.pdf">
       </div>
       <div class="file-info" id="fileInfo"></div>
+      <div class="dropzone" id="dropzone2" role="button" tabindex="0" style="display:none" aria-label="Wybierz plik PDF wnętrza lub upuść go tutaj">
+        <div class="dz-label">Wnętrze</div>
+        <div class="big">Upuść PDF wnętrza tutaj albo kliknij, aby wybrać</div>
+        <div class="small" id="dropHint2"></div>
+        <input type="file" id="fileInput2" accept="application/pdf,.pdf">
+      </div>
+      <div class="file-info" id="fileInfo2"></div>
       <div class="progress" id="progress"></div>
       <div class="error-box" id="errorBox"></div>
       <div style="height:18px"></div>
@@ -351,7 +422,7 @@ footer{max-width:1280px;margin:0 auto;padding:0 20px 36px;color:var(--muted);fon
       <div class="settings">
         <div class="set-row">
           <label class="switch"><input type="checkbox" id="cropToggle"> Przytnij do formatu netto (usuń znaczniki i spad)</label>
-          <div class="hint">Gdy strona jest większa niż 420 × 297 mm (albo 210 × 297 mm dla stron A4), przycinamy symetrycznie ze środka. Podgląd 3D pokazuje przycięte panele.</div>
+          <div class="hint" id="cropHint"></div>
         </div>
         <div class="set-row">
           <label for="cropSlider">Margines przycięcia</label>
@@ -385,11 +456,12 @@ footer{max-width:1280px;margin:0 auto;padding:0 20px 36px;color:var(--muted);fon
   </div>
 </main>
 
-<footer>Produkt: ulotka 2 × A4 składana do A4, czyli arkusz A3 (420 × 297 mm) składany na pół wzdłuż krótszego boku. Rozkładówka zewnętrzna: lewy panel to strona 4 (tył), prawy to strona 1 (okładka). Rozkładówka wewnętrzna: strony 2 i 3.</footer>
+<footer id="productFooter"></footer>
 <script>
 'use strict';
 /* ============================================================
-   Ulotka A3 składana do A4 — podgląd 3D + preflight PDF
+   Podgląd 3D + preflight PDF dla ulotek składanych:
+   2×A4 do A4, 3×DL w C, 3×DL w Z, 3×A4 w C.
    Wszystko lokalnie: PDF.js (render) + własny parser surowego PDF.
    ============================================================ */
 const $ = s => document.querySelector(s);
@@ -404,97 +476,379 @@ const smooth = t => t*t*(3-2*t);
 /* oddanie sterowania przeglądarce w długich pętlach — spinner ma się kręcić */
 const yieldToBrowser = () => new Promise(r => setTimeout(r, 0));
 
+/* ---------------- produkty ----------------
+   ext/int: panele od lewej na płaskiej rozkładówce zewnętrznej/wewnętrznej
+   wraz z szerokościami w mm. Dzielenie strony PDF idzie po tych liniach
+   składania (w C panel wsuwany jest węższy o 2 mm — po złożeniu jego wolna
+   krawędź zatrzymuje się ok. 2 mm przed przeciwległą linią złożenia, a krawędzie
+   okładki i tyłu licują się), nie na równe części.
+   Układ Z: zewnętrzna 6|5|1, wewnętrzna 2|3|4 — tylko przy tej numeracji
+   okładką jest panel 1, a tyłem panel 6 (przy 6|4|1 / 2|3|5 tyłem byłby
+   panel 5, a panel 6 chowałby się wewnątrz złożonej ulotki). */
+const PRODUCTS = {
+  half:{label:'Ulotka 2×A4 składana do A4', fold:'half',
+    sheetW:420, sheetH:297, panelH:297, foldedW:210,
+    ext:[{p:4,w:210},{p:1,w:210}], int:[{p:2,w:210},{p:3,w:210}],
+    widths:{1:210,2:210,3:210,4:210}, backPanel:4,
+    roles:{1:'okładka',2:'środek lewy',3:'środek prawy',4:'tył'}},
+  dlC:{label:'Ulotka 3×DL składana w C', fold:'C',
+    sheetW:297, sheetH:210, panelH:210, foldedW:299/3,
+    ext:[{p:2,w:293/3},{p:6,w:299/3},{p:1,w:299/3}], int:[{p:3,w:299/3},{p:4,w:299/3},{p:5,w:293/3}],
+    widths:{1:299/3,2:293/3,3:299/3,4:299/3,5:293/3,6:299/3}, backPanel:6,
+    roles:{1:'okładka',2:'panel wsuwany',3:'wnętrze okładki',4:'wnętrze — środek',5:'panel wsuwany od środka',6:'tył'}},
+  dlZ:{label:'Ulotka 3×DL składana w Z', fold:'Z',
+    sheetW:297, sheetH:210, panelH:210, foldedW:99,
+    ext:[{p:6,w:99},{p:5,w:99},{p:1,w:99}], int:[{p:2,w:99},{p:3,w:99},{p:4,w:99}],
+    widths:{1:99,2:99,3:99,4:99,5:99,6:99}, backPanel:6,
+    roles:{1:'okładka',2:'wnętrze okładki',3:'wnętrze — środek',4:'wnętrze prawy',5:'zewnętrzny — środek',6:'tył'}},
+  a4Z:{label:'Ulotka 3×A4 składana w Z', fold:'Z',
+    sheetW:630, sheetH:297, panelH:297, foldedW:210,
+    ext:[{p:6,w:210},{p:5,w:210},{p:1,w:210}], int:[{p:2,w:210},{p:3,w:210},{p:4,w:210}],
+    widths:{1:210,2:210,3:210,4:210,5:210,6:210}, backPanel:6,
+    roles:{1:'okładka',2:'wnętrze okładki',3:'wnętrze — środek',4:'wnętrze prawy',5:'zewnętrzny — środek',6:'tył'}},
+  a4C:{label:'Ulotka 3×A4 składana w C', fold:'C',
+    sheetW:630, sheetH:297, panelH:297, foldedW:632/3,
+    ext:[{p:2,w:626/3},{p:6,w:632/3},{p:1,w:632/3}], int:[{p:3,w:632/3},{p:4,w:632/3},{p:5,w:626/3}],
+    widths:{1:632/3,2:626/3,3:632/3,4:632/3,5:626/3,6:632/3}, backPanel:6,
+    roles:{1:'okładka',2:'panel wsuwany',3:'wnętrze okładki',4:'wnętrze — środek',5:'panel wsuwany od środka',6:'tył'}},
+  brochure:{label:'Broszura A4 zszywana', fold:'book',
+    sheetW:420, sheetH:297, panelH:297, foldedW:210,
+    ext:[{p:4,w:210},{p:1,w:210}], int:[{p:2,w:210},{p:3,w:210}],
+    widths:{1:210,2:210,3:210,4:210}, backPanel:4,
+    roles:{1:'okładka',2:'okładka wewnątrz',3:'wnętrze',4:'tył'}},
+  catalog:{label:'Katalog klejony A4', fold:'catalog',
+    sheetW:420, sheetH:297, panelH:297, foldedW:210,
+    ext:[{p:6,w:210},{p:1,w:210}], int:[{p:2,w:210},{p:3,w:210}],
+    widths:{1:210,2:210,3:210,4:210,5:210,6:210}, backPanel:6,
+    roles:{1:'okładka',2:'okładka wewnątrz',3:'wnętrze',6:'tył'}},
+};
+const PAPER_MM = 0.10;   // założenie: grubość jednej kartki wnętrza [mm]
+
 /* ---------------- stan ---------------- */
 const state = {
-  // geometria 3D: a = kąt liścia okładki (0 zamknięty, -180 otwarty),
+  productId: 'half',
+  // geometria 3D produktu 2×A4: a = kąt liścia okładki (0 zamknięty, -180 otwarty),
   // b = kąt liścia tylnego (0 normalnie, -180 zamknięta na stronie 4,
   //     +180 rozkładówka zewnętrzna 4–1)
-  a: 0, b: 0, orbitX: 10, orbitY: -22, zoom: 1,
+  a: 0, b: 0,
+  // geometria 3D produktów trójdzielnych (środkowy panel nieruchomy,
+  // wnętrze skierowane do widza przy kątach 0):
+  // cover: 0 = otwarta płasko w lewo, +180 = zamknięta na wierzchu (okładka 1)
+  // flap:  0 = otwarty płasko w prawo; w C -180 = wsunięty pod okładkę,
+  //        w Z +180 = złożony za środkowy panel (harmonijka, tył 6)
+  cover: 180, flap: -180,
+  orbitX: 10, orbitY: -22, zoom: 1,
   playing: false, playT: 0, tween: null,
   rulers: true, measureMode: false, measure: null,   // measure: {p1:{x,y},p2:{x,y}} w mm produktu
   fileName: null, analysis: null, reportItems: [],
-  pageCanvases: [],          // {canvas, wMm, hMm, kind:'A3'|'A4'|'other'}
-  mode: null,                // 'a3x2' | 'a3x1' | 'a4x4' | 'other'
+  pageCanvases: [],          // {canvas, wMm, hMm, kind:'sheet'|'panel'|'other'}
+  mode: null,                // 'sheet2' | 'sheet1' | 'panels' | 'other'
   cropMm: 0, cropOn: false,
+  pageCounts: {brochure:32, catalog:64},   // strony wnętrza (bez okładki)
+  bookView: 0, catalogFlat: false,
+  mainFile: null,                          // wynik analizy pliku (ulotki/broszura)
+  catalogFiles: {cover:null, interior:null},
+  pdfDoc: null, coverCanvases: [],
+  pageImageCache: {},                      // id strony -> dataURL (render leniwy)
+  placeholderCache: {}, playTimer: null, playStep: 0,
 };
+const product = () => PRODUCTS[state.productId];
+const isTri = () => product().fold === 'C' || product().fold === 'Z';
+const isCatalog = () => product().fold === 'catalog';
+const isBook = () => product().fold === 'book' || isCatalog();
+const interiorPages = () => state.pageCounts[state.productId] || 32;
+const totalPages = () => isCatalog() ? interiorPages() : interiorPages() + 4;
+const panelCount = () => isBook() ? totalPages() : Object.keys(product().widths).length;
+const maxPanelW = () => isBook() ? 210 : Math.max.apply(null, Object.values(product().widths));
+/* szacunkowa grubość grzbietu przy papierze PAPER_MM:
+   katalog: kartki wnętrza sklejone w grzbiecie; broszura: złożone karty
+   włożone w siebie (wybrzuszenie przy grzbiecie) */
+function spineEstimateMm(){
+  if (isCatalog()) return interiorPages()/2 * PAPER_MM;
+  if (product().fold === 'book') return (totalPages()/4) * 2 * PAPER_MM;
+  return 0;
+}
+function spineMm(){
+  const cover = state.catalogFiles.cover;
+  if (isCatalog() && cover && cover.pdfPages.length){
+    const fromFile = cover.pdfPages[0].wMm - 420;
+    if (fromFile > 0.5 && fromFile < 40) return fromFile;
+  }
+  return Math.max(1.5, spineEstimateMm());
+}
+const sheetWidthMm = () => isCatalog() ? 420 + spineMm() : product().sheetW;
+/* widoki książkowe: 0 = zamknięta okładka, ostatni = tył, pomiędzy rozkładówki */
+function bookViewCount(){
+  return isCatalog() ? interiorPages()/2 + 2 : totalPages()/2 + 1;
+}
+function bookViewPages(view){
+  if (isCatalog()){
+    const N = interiorPages(), last = bookViewCount() - 1;
+    if (view <= 0) return {left:null, right:'coverFront'};
+    if (view === 1) return {left:'coverInsideFront', right:'int1'};
+    if (view >= last) return {left:'coverBack', right:null};
+    if (view === last - 1) return {left:'int' + N, right:'coverInsideBack'};
+    return {left:'int' + (2*view - 2), right:'int' + (2*view - 1)};
+  }
+  const T = totalPages(), last = bookViewCount() - 1;
+  if (view <= 0) return {left:null, right:1};
+  if (view >= last) return {left:T, right:null};
+  return {left:2*view, right:2*view + 1};
+}
+function pageLabel(id){
+  if (id == null) return '—';
+  if (typeof id === 'number'){
+    if (id === 1) return 'Okładka';
+    if (id === 2) return 'Okładka wewnątrz';
+    if (id === totalPages()) return 'Tył okładki';
+    if (id === totalPages() - 1) return 'Okładka wewnątrz (tył)';
+    return 'Strona ' + id;
+  }
+  return {coverFront:'Okładka', coverInsideFront:'Okładka wewnątrz',
+          coverInsideBack:'Okładka wewnątrz (tył)', coverBack:'Tył okładki'}[id]
+    || ('Strona ' + String(id).replace('int',''));
+}
+const pageWidthMm = id => isBook() ? 210 : (product().widths[id] || maxPanelW());
+/* szerokości fizycznych kolumn arkusza: okładka / środek / panel boczny */
+const triWidths = () => ({cover: product().widths[1], mid: product().ext[1].w, flap: product().ext[0].w});
+const orderTxt = cols => cols.map(c => c.p).join(' | ');
+/* szerokość w mm: liczby całkowite bez miejsc po przecinku, ułamkowe (panele C) z jednym */
+const fmtW = n => fmt(n, Number.isInteger(n) ? 0 : 1);
+const dimTxt = (w,h) => fmtW(w) + ' × ' + fmtW(h) + ' mm';
 
 /* ---------------- panele: segmentowa kartka z zagięciem rogu ----------------
    Każdy liść (1–2 i 3–4) to siatka segmentów COLS×ROWS. Podczas przewracania
    segmenty układają się w zakrzywioną powierzchnię: wolna krawędź i róg, za
    który złapano stronę, wyprzedzają ruch (page curl jak w gazetkach). */
-const PANEL_LABELS = {1:'Okładka', 2:'Środek — lewy', 3:'Środek — prawy', 4:'Tył'};
-const COLS = 20, ROWS = 8;
+/* gęsta siatka: przy 20×8 wolna krawędź i cieniowanie układały się w widoczne
+   schodki; 36×18 + gradientowe cienie + nakładanie segmentów dają gładki łuk.
+   Liście zawsze płaskie (środek trójdzielny, strony pod kartką) mają siatkę 1×1.
+   UWAGA na start: budowanie siatki 36×18 dla wszystkich liści od razu przy
+   wczytaniu strony blokowało pierwszy render tak długo, że podgląd zgłaszał
+   „podgląd niedostępny”. Dlatego liście startują jako płaskie 1×1, a siatka
+   zagięcia buduje się dopiero w czasie bezczynności po załadowaniu
+   (scheduleMeshBuild) albo najpóźniej przy pierwszym zagięciu liścia. */
+const COLS = 36, ROWS = 18;
+/* bieżący obraz każdego panelu — potrzebny, by po przebudowie liścia na
+   siatkę segmentów przywrócić tła twarzy bez ponownego renderu PDF-a */
+const panelImageUrl = {};
 const stageEl = $('#stage'), bookEl = $('#book'), bookWrap = $('#bookWrap');
-const leafAEl = $('#leafA'), leafBEl = $('#leafB'), floorShadow = $('#floorShadow');
-const hintEl = $('#stageHint'), foldGuide = $('#foldGuide');
+const leafAEl = $('#leafA'), leafBEl = $('#leafB'), leafCEl = $('#leafC'), leafDEl = $('#leafD'), floorShadow = $('#floorShadow');
+const blockLeftEl = $('#blockLeft'), blockRightEl = $('#blockRight'), spineBulgeEl = $('#spineBulge');
+const hingeStripEl = $('#hingeStrip'), flatCoverEl = $('#flatCover');
+const hintEl = $('#stageHint'), foldGuides = [$('#foldGuide'), $('#foldGuide2')];
 const rulerH = $('#rulerH'), rulerV = $('#rulerV');
 const measureCanvas = $('#measureCanvas'), measureLabel = $('#measureLabel');
 
 const leaves = {
-  A:{el:leafAEl, key:'a', frontPanel:1, backPanel:2, segs:[], flat:true,
-     dirSmooth:-1, dirTarget:-1, grabV:1, prevAngle:0, dogFront:null, dogBack:null},
-  B:{el:leafBEl, key:'b', frontPanel:3, backPanel:4, segs:[], flat:true,
-     dirSmooth:-1, dirTarget:-1, grabV:1, prevAngle:0, dogFront:null, dogBack:null},
+  A:{el:leafAEl, segs:[], flat:true, dirSmooth:-1, dirTarget:-1, grabV:1, prevAngle:0, dogFront:null, dogBack:null},
+  B:{el:leafBEl, segs:[], flat:true, dirSmooth:-1, dirTarget:-1, grabV:1, prevAngle:0, dogFront:null, dogBack:null},
+  C:{el:leafCEl, segs:[], flat:true, dirSmooth:-1, dirTarget:-1, grabV:1, prevAngle:0, dogFront:null, dogBack:null},
+  D:{el:leafDEl, segs:[], flat:true, dirSmooth:-1, dirTarget:-1, grabV:1, prevAngle:0, dogFront:null, dogBack:null},
 };
-function buildLeaf(leaf){
+let activeLeaves = [];
+let baseScale = 1.25;   // px na mm przy zoomie 100%, dopasowana do sceny i produktu
+
+function leafConfigs(){
+  const P = product();
+  if (isBook()){
+    const v = clamp(state.bookView, 0, bookViewCount()-1);
+    const cur = bookViewPages(v);
+    const next = v < bookViewCount()-1 ? bookViewPages(v+1) : {left:null, right:null};
+    const next2 = v < bookViewCount()-2 ? bookViewPages(v+2) : {left:null, right:null};
+    const prev = v > 0 ? bookViewPages(v-1) : {left:null, right:null};
+    const prev2 = v > 1 ? bookViewPages(v-2) : {left:null, right:null};
+    const mainW = isCatalog() ? 204 : 210;      // katalog: bez paska bigu 6 mm
+    const hinge = isCatalog() ? 6 : 0;
+    return [
+      // kartka przewracana w przód (prawa strona bieżącej rozkładówki)
+      {leaf:leaves.A, key:'a', frontPanel:cur.right, backPanel:next.left, widthMm:mainW, hinge:'left', hingeMm:hinge, z:2.4},
+      // prawa strona następnej rozkładówki (pod przewracaną kartką, zawsze płaska)
+      {leaf:leaves.B, key:'b', frontPanel:next.right, backPanel:next2.left, widthMm:210, hinge:'left', hingeMm:0, z:0, curl:false},
+      // kartka przewracana wstecz (lewa strona bieżącej rozkładówki)
+      {leaf:leaves.C, key:'cover', frontPanel:cur.left, backPanel:prev.right, widthMm:mainW, hinge:'right', hingeMm:-hinge, z:2.2},
+      // lewa strona poprzedniej rozkładówki (pod kartką wstecz, zawsze płaska)
+      {leaf:leaves.D, key:'flap', frontPanel:prev.left, backPanel:prev2.right, widthMm:mainW, hinge:'right', hingeMm:-hinge, z:0, curl:false},
+    ];
+  }
+  if (!isTri()) return [
+    {leaf:leaves.A, key:'a', frontPanel:1, backPanel:2, widthMm:210, hinge:'left', hingeMm:0, z:2.2},
+    {leaf:leaves.B, key:'b', frontPanel:3, backPanel:4, widthMm:210, hinge:'left', hingeMm:0, z:0},
+  ];
+  const w = triWidths();
+  return [
+    // okładka: zawias po prawej (przy środkowym panelu), wolna krawędź po lewej
+    {leaf:leaves.A, key:'cover', frontPanel:P.int[0].p, backPanel:1, widthMm:w.cover, hinge:'right', hingeMm:0, z:2.2},
+    // panel środkowy nieruchomy: awers = wnętrze, rewers = strona zewnętrzna
+    {leaf:leaves.B, key:null, frontPanel:P.int[1].p, backPanel:P.ext[1].p, widthMm:w.mid, hinge:'left', hingeMm:0, z:0, curl:false},
+    // panel boczny: w C wsuwany pod okładkę, w Z składany za środek
+    {leaf:leaves.C, key:'flap', frontPanel:P.int[2].p, backPanel:P.ext[0].p, widthMm:w.flap, hinge:'left', hingeMm:w.mid, z:P.fold==='Z' ? -1.1 : 1.1},
+  ];
+}
+function buildLeaf(leaf, meshed){
+  const useMesh = !!meshed && leaf.curl !== false;
+  leaf.meshed = useMesh;
+  const cols = useMesh ? COLS : 1;
+  const rows = useMesh ? ROWS : 1;
+  leaf.cols = cols; leaf.rows = rows;
+  /* Nakładanie segmentów centrowane na szwach (2 px w poziomie, 3 px w pionie):
+     sąsiednie segmenty zakrzywionej kartki przykrywają się nawzajem, więc nie ma
+     szczelin ani ząbków; na zewnętrznych krawędziach nakładanie jest tylko do
+     środka, żeby nie wystawała biała frędzla poza format panelu. Pozycja tła
+     kompensuje przesunięcie segmentu co do ułamka px (bez zaokrągleń). */
+  const OVX = 2, OVY = 3;
   let html = '';
-  for (let r=0;r<ROWS;r++) for (let c=0;c<COLS;c++){
-    const edge = c === COLS-1 ? ' edge' : '';
-    const by = 'calc(var(--pw) * ' + (-1.4142*r/ROWS).toFixed(5) + ')';
-    html += '<div class="seg" style="left:' + (c/COLS*100) + '%;top:' + (r/ROWS*100) + '%;' +
-      'width:calc(' + (100/COLS) + '% + 1.5px);height:calc(' + (100/ROWS) + '% + 1.5px)">' +
-      '<div class="face front' + edge + '" data-panel="' + leaf.frontPanel + '" style="background-position:calc(var(--pw) * ' +
-        (-c/COLS).toFixed(5) + ') ' + by + '"></div>' +
-      '<div class="face back' + edge + '" data-panel="' + leaf.backPanel + '" style="background-position:calc(var(--pw) * ' +
-        (-(COLS-1-c)/COLS).toFixed(5) + ') ' + by + '"></div></div>';
+  for (let r=0;r<rows;r++) for (let c=0;c<cols;c++){
+    const freeCol = leaf.hinge === 'right' ? 0 : cols-1;
+    const edge = c === freeCol ? ' edge' : '';
+    const shiftL = c === 0 ? 0 : OVX/2;
+    const extraW = cols === 1 ? 0 : (c === 0 || c === cols-1) ? OVX/2 : OVX;
+    const shiftT = r === 0 ? 0 : OVY/2;
+    const extraH = rows === 1 ? 0 : (r === 0 || r === rows-1) ? OVY/2 : OVY;
+    const by = 'calc(var(--ph) * ' + (-r/rows).toFixed(6) + ' + ' + shiftT + 'px)';
+    const bxF = 'calc(var(--lw) * ' + (-c/cols).toFixed(6) + ' + ' + shiftL + 'px)';
+    const bxB = 'calc(var(--lw) * ' + (-(cols-1-c)/cols).toFixed(6) + ' + ' + (extraW-shiftL) + 'px)';
+    html += '<div class="seg" style="left:calc(' + (c/cols*100).toFixed(4) + '% - ' + shiftL + 'px);' +
+      'top:calc(' + (r/rows*100).toFixed(4) + '% - ' + shiftT + 'px);' +
+      'width:calc(' + (100/cols).toFixed(4) + '% + ' + extraW + 'px);' +
+      'height:calc(' + (100/rows).toFixed(4) + '% + ' + extraH + 'px)">' +
+      '<div class="face front' + edge + '" data-panel="' + leaf.frontPanel +
+        '" style="background-position:' + bxF + ' ' + by + '"></div>' +
+      '<div class="face back' + edge + '" data-panel="' + leaf.backPanel +
+        '" style="background-position:' + bxB + ' ' + by + '"></div></div>';
   }
   html += '<div class="leaf-shade front"></div><div class="leaf-shade back"></div>' +
           '<div class="dogear front"></div><div class="dogear back"></div>';
   leaf.el.innerHTML = html;
+  leaf.el.classList.toggle('hinge-right', leaf.hinge === 'right');
   leaf.segs = Array.from(leaf.el.querySelectorAll('.seg')).map((el,i) =>
-    ({el, c:i%COLS, r:Math.floor(i/COLS)}));
+    ({el, c:i%cols, r:Math.floor(i/cols), shCache:''}));
   leaf.dogFront = leaf.el.querySelector('.dogear.front');
   leaf.dogBack = leaf.el.querySelector('.dogear.back');
+  /* przebudowa kasuje twarze — przywracamy bieżące obrazy paneli */
+  for (const panel of [leaf.frontPanel, leaf.backPanel]){
+    if (panel == null || !panelImageUrl[panel]) continue;
+    leaf.el.querySelectorAll('.face[data-panel="' + panel + '"]').forEach(f => {
+      f.style.backgroundImage = 'url("' + panelImageUrl[panel] + '")';
+    });
+  }
+  leaf.flat = true;
+  leaf.prevAngle = leaf.key ? state[leaf.key] : 0;
 }
-buildLeaf(leaves.A); buildLeaf(leaves.B);
+function layoutStage(){
+  const P = product();
+  const w = stageEl.clientWidth || 600, h = stageEl.clientHeight || 480;
+  baseScale = clamp(Math.min((w*0.92)/sheetWidthMm(), (h*0.80)/P.panelH), 0.3, 2.4);
+  stageEl.style.setProperty('--pw', (maxPanelW()*baseScale).toFixed(1) + 'px');
+  stageEl.style.setProperty('--ph', (P.panelH*baseScale).toFixed(1) + 'px');
+  for (const leaf of activeLeaves){
+    leaf.el.style.setProperty('--lw', (leaf.widthMm*baseScale).toFixed(1) + 'px');
+    leaf.el.style.left = (((leaf.hingeMm || 0) - (leaf.hinge === 'right' ? leaf.widthMm : 0)) * baseScale).toFixed(1) + 'px';
+  }
+}
+function rebuildLeaves(){
+  const configs = leafConfigs();
+  activeLeaves = configs.map(cfg => Object.assign(cfg.leaf, cfg));
+  for (const k of Object.keys(panelImageUrl)) delete panelImageUrl[k];
+  for (const leaf of Object.values(leaves))
+    leaf.el.style.display = activeLeaves.includes(leaf) ? '' : 'none';
+  /* start lekki: liście płaskie 1×1; siatka zagięcia dopiero po załadowaniu */
+  activeLeaves.forEach(leaf => buildLeaf(leaf, false));
+  layoutStage();
+  scheduleMeshBuild();
+}
+/* siatkę segmentów budujemy w bezczynności, żeby nie blokować startu strony;
+   gdyby użytkownik zaczął otwierać wcześniej, updateLeaf zbuduje ją od ręki */
+let meshBuildHandle = null;
+function scheduleMeshBuild(){
+  if (meshBuildHandle != null){
+    if (window.cancelIdleCallback) cancelIdleCallback(meshBuildHandle);
+    else clearTimeout(meshBuildHandle);
+    meshBuildHandle = null;
+  }
+  const run = () => {
+    meshBuildHandle = null;
+    let built = false;
+    for (const leaf of activeLeaves)
+      if (leaf.curl !== false && !leaf.meshed){ buildLeaf(leaf, true); built = true; }
+    if (built) render3D();
+  };
+  meshBuildHandle = window.requestIdleCallback
+    ? requestIdleCallback(run, {timeout: 1500})
+    : setTimeout(run, 400);
+}
 
 const placeholderInfo = {};
 function setPanelImage(panel, dataUrl){
+  panelImageUrl[panel] = dataUrl;
   delete placeholderInfo[panel];
   document.querySelectorAll('.face[data-panel="' + panel + '"]').forEach(f => {
     f.style.backgroundImage = 'url("' + dataUrl + '")';
   });
 }
 function setPlaceholder(panel, missing, note){
+  const P = product();
+  if (panel == null || (!isBook() && !P.widths[panel])) return;
   placeholderInfo[panel] = {missing:!!missing, note:note || null};
-  const cv = document.createElement('canvas'); cv.width = 630; cv.height = 891;
+  const cacheKey = [state.productId, panel, missing?1:0, note||'', totalPages()].join('|');
+  if (state.placeholderCache[cacheKey]){
+    const info = placeholderInfo[panel];
+    setPanelImage(panel, state.placeholderCache[cacheKey]);
+    placeholderInfo[panel] = info;
+    return;
+  }
+  /* panel zastępczy w rozdzielczości wyraźnie wyższej od wyświetlanej,
+     inaczej napisy i krawędzie ząbkowały przy otwieraniu. 1240 px + JPEG:
+     wcześniejsze 1700 px PNG kodowały się przy starcie tak długo, że
+     podgląd przekraczał limit ładowania („podgląd niedostępny”) */
+  const H = 1240, W = Math.round(H * pageWidthMm(panel) / P.panelH), k = H/900;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const x = cv.getContext('2d');
-  x.fillStyle = missing ? '#fdf3f2' : '#fbfbfa'; x.fillRect(0,0,630,891);
-  x.save(); x.translate(315,445); x.rotate(-Math.PI/4);
+  x.fillStyle = missing ? '#fdf3f2' : '#fbfbfa'; x.fillRect(0,0,W,H);
+  x.save(); x.translate(W/2,H/2); x.rotate(-Math.PI/4);
   x.fillStyle = missing ? '#f9e7e4' : '#f1f1ed';
-  for (let i=-700;i<700;i+=84) x.fillRect(i,-700,42,1400);
+  const diag = Math.hypot(W,H);
+  for (let i=-diag;i<diag;i+=84*k) x.fillRect(i,-diag,42*k,diag*2);
   x.restore();
   x.textAlign = 'center';
   x.fillStyle = missing ? '#e3b3ac' : '#c9c9c2';
-  x.font = '800 250px Archivo, Arial, sans-serif';
-  x.fillText(String(panel), 315, 470);
-  const label = note || PANEL_LABELS[panel];
-  let size = 44;
+  x.font = '800 ' + Math.min(250*k, W*0.52) + 'px Archivo, Arial, sans-serif';
+  const bigNum = typeof panel === 'number' ? panel
+    : panel === 'coverFront' ? 1
+    : panel === 'coverInsideFront' ? 2
+    : panel === 'coverInsideBack' ? interiorPages()+3
+    : panel === 'coverBack' ? (isCatalog() ? interiorPages()+4 : panelCount())
+    : String(panel).replace('int','');
+  x.fillText(String(bigNum), W/2, H*0.53);
+  const label = note || (isBook() ? pageLabel(panel)
+    : P.roles[panel] ? P.roles[panel][0].toUpperCase() + P.roles[panel].slice(1) : 'Panel ' + panel);
+  let size = 44*k;
   x.font = '700 ' + size + 'px Archivo, Arial, sans-serif';
-  while (x.measureText(label).width > 560 && size > 24){
-    size -= 2; x.font = '700 ' + size + 'px Archivo, Arial, sans-serif';
+  while (x.measureText(label).width > W-56*k && size > 20*k){
+    size -= 2*k; x.font = '700 ' + size + 'px Archivo, Arial, sans-serif';
   }
   x.fillStyle = missing ? '#8c3a32' : '#55585e';
-  x.fillText(label, 315, 565);
-  x.font = '34px "IBM Plex Mono", monospace';
+  x.fillText(label, W/2, H*0.635);
+  x.font = Math.min(34*k, W*0.075) + 'px "IBM Plex Mono", monospace';
   x.fillStyle = missing ? '#b07a72' : '#8a8d92';
-  x.fillText('210 × 297 mm', 315, 625);
+  x.fillText(dimTxt(pageWidthMm(panel), P.panelH), W/2, H*0.70);
   const info = placeholderInfo[panel];
-  setPanelImage(panel, cv.toDataURL('image/png'));
+  const url = cv.toDataURL('image/jpeg', 0.9);
+  state.placeholderCache[cacheKey] = url;
+  setPanelImage(panel, url);
   placeholderInfo[panel] = info;   // setPanelImage kasuje wpis — przywracamy
 }
-[1,2,3,4].forEach(p => setPlaceholder(p,false));
+function applyPlaceholders(){
+  Object.keys(placeholderInfo).forEach(k => delete placeholderInfo[k]);
+  if (isBook()){ assignBookImages(); }
+  else for (let p=1;p<=panelCount();p++) setPlaceholder(p,false);
+  const note = $('#legendNote');
+  if (note) note.textContent = '— panele zastępcze, jeszcze bez pliku';
+}
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => {
+  /* regenerujemy tylko, gdy Archivo faktycznie się wczytała — inaczej
+     fonts.ready rozwiązywało się też po błędzie CDN i panele liczyły się 2× */
+  if (!document.fonts.check('700 40px Archivo')) return;
   Object.keys(placeholderInfo).forEach(p => {
     const info = placeholderInfo[p];
     if (info) setPlaceholder(+p, info.missing, info.note);
@@ -502,68 +856,159 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => {
 });
 
 /* ---------------- geometria / rama produktu (mm) ---------------- */
-function panelWidthPx(){ return leafAEl.offsetWidth || 260; }
-/* Rama frontalna produktu: zero w lewym górnym rogu formatu netto,
-   skala px/mm przy bieżącym zoomie (bez perspektywy i obrotu sceny). */
+/* Rama frontalna produktu: zero w lewym górnym rogu bieżącego formatu,
+   skala px/mm przy bieżącym zoomie (bez perspektywy i obrotu sceny).
+   foldRelMm: pozycje linii składania od lewej krawędzi widoku frontalnego. */
 function productFrame(){
-  const pw = panelWidthPx(), ph = pw * 1.4142;
-  const extA = pw * Math.cos(state.a * Math.PI/180);
-  const extB = pw * Math.cos(state.b * Math.PI/180);
-  const minX = Math.min(0, extA, extB), maxX = Math.max(0, extA, extB);
-  const center = (minX + maxX) / 2;
+  const P = product();
+  let minXmm, maxXmm, foldPhysicalMm;
+  if (isBook() && state.catalogFlat){
+    const flatW = sheetWidthMm(), sp = spineMm();
+    minXmm = -flatW/2; maxXmm = flatW/2;
+    foldPhysicalMm = [-flatW/2 + 204, -flatW/2 + 210, -flatW/2 + 210 + sp, -flatW/2 + 216 + sp];
+  } else if (isBook()){
+    const v = clamp(state.bookView, 0, bookViewCount()-1);
+    const cur = bookViewPages(v);
+    const hinge = isCatalog() ? 6 : 0, mainW = isCatalog() ? 204 : 210;
+    const aEnd = hinge + mainW * Math.cos(state.a * Math.PI/180);
+    const cEnd = -hinge - mainW * Math.cos(state.cover * Math.PI/180);
+    minXmm = Math.min(0, aEnd, cEnd, cur.left != null ? -210 : 0);
+    maxXmm = Math.max(0, aEnd, cEnd, cur.right != null ? 210 : 0);
+    foldPhysicalMm = isCatalog() ? [-6, 0, 6] : [0];
+  } else if (!isTri()){
+    const extA = 210 * Math.cos(state.a * Math.PI/180);
+    const extB = 210 * Math.cos(state.b * Math.PI/180);
+    minXmm = Math.min(0, extA, extB); maxXmm = Math.max(0, extA, extB);
+    foldPhysicalMm = [0];
+  } else {
+    const w = triWidths();
+    const coverEnd = -w.cover * Math.cos(state.cover * Math.PI/180);
+    const flapEnd = w.mid + w.flap * Math.cos(state.flap * Math.PI/180);
+    minXmm = Math.min(0, coverEnd, flapEnd);
+    maxXmm = Math.max(w.mid, coverEnd, flapEnd);
+    foldPhysicalMm = [0, w.mid];
+  }
+  const widthMm = maxXmm - minXmm;
+  const centerMm = (minXmm + maxXmm) / 2;
   const stageW = stageEl.clientWidth, stageH = stageEl.clientHeight;
+  const scale = baseScale * state.zoom;
+  const fromBack = Math.cos(state.orbitY * Math.PI/180) < 0;
+  const foldRelMm = foldPhysicalMm.map(fx => {
+    const rel = fx - minXmm;
+    return fromBack ? widthMm - rel : rel;
+  }).sort((x,y) => x-y);
   return {
-    pw, ph, minX, maxX, center, stageW, stageH,
-    scale: pw * state.zoom / 210,
-    originX: stageW/2 + (minX - center) * state.zoom,
-    originY: stageH/2 - ph * state.zoom / 2,
-    widthMm: (maxX - minX) / pw * 210,
-    heightMm: 297,
+    pw: maxPanelW()*baseScale, ph: P.panelH*baseScale,
+    minXmm, maxXmm, centerMm, stageW, stageH, scale,
+    originX: stageW/2 + (minXmm - centerMm) * scale,
+    originY: stageH/2 - P.panelH * scale / 2,
+    widthMm, heightMm: P.panelH, foldRelMm,
   };
 }
 const near = (v,t) => Math.abs(v-t) < 4;
 function stableState(){
-  if (near(state.a,0) && near(state.b,0)) return 'closed';
-  if (near(state.a,-180) && near(state.b,0)) return 'open';
-  if (near(state.a,-180) && near(state.b,-180)) return 'back';
-  if (near(state.a,0) && near(state.b,180)) return 'spread';
+  const fromBack = Math.abs(state.orbitY) > 90;
+  if (isBook()){
+    if (state.catalogFlat) return 'spread';
+    if (Math.abs(state.a) > 4 || Math.abs(state.cover) > 4) return null;
+    if (state.bookView <= 0) return 'closed';
+    if (state.bookView >= bookViewCount()-1) return 'back';
+    return 'open';
+  }
+  if (!isTri()){
+    if (near(state.a,0) && near(state.b,0)) return 'closed';
+    if (near(state.a,-180) && near(state.b,0)) return 'open';
+    if (near(state.a,-180) && near(state.b,-180)) return 'back';
+    if (near(state.a,0) && near(state.b,180)) return 'spread';
+    return null;
+  }
+  const flapClosed = near(Math.abs(state.flap),180);
+  if (near(state.cover,180) && flapClosed) return fromBack ? 'back' : 'closed';
+  if (near(state.cover,0) && near(state.flap,0)) return fromBack ? 'spread' : 'open';
+  if (near(state.cover,0) && flapClosed) return 'coverOpen';
   return null;
+}
+/* suwak otwarcia 0–100%: w produktach trójdzielnych najpierw otwiera się
+   okładka (0–50%), potem panel boczny (50–100%) */
+function openPercent(){
+  if (isBook()){
+    if (state.catalogFlat) return 0;
+    const turn = state.a < 0 ? -state.a/180 : state.cover > 0 ? -state.cover/180 : 0;
+    return clamp((state.bookView + turn) / (bookViewCount()-1) * 100, 0, 100);
+  }
+  if (!isTri()) return clamp(-state.a / 180 * 100, 0, 100);
+  const coverOpen = (180 - state.cover) / 180;
+  const flapOpen = 1 - Math.abs(state.flap) / 180;
+  return clamp((coverOpen + flapOpen) / 2 * 100, 0, 100);
+}
+function setOpenPercent(pct){
+  if (isBook()){
+    state.catalogFlat = false;
+    const seg = clamp(pct,0,100)/100 * (bookViewCount()-1);
+    const v = Math.min(bookViewCount()-1, Math.floor(seg));
+    const frac = seg - v;
+    setBookView(v, false);
+    state.cover = 0; state.b = 0; state.flap = 0;
+    state.a = (v < bookViewCount()-1 && frac > 0.01) ? -180*frac : 0;
+    return;
+  }
+  if (!isTri()){ state.a = -pct * 1.8; state.b = 0; return; }
+  const flapClosedAngle = product().fold === 'Z' ? 180 : -180;
+  if (pct <= 50){
+    state.cover = 180 - pct/50 * 180;
+    state.flap = flapClosedAngle;
+  } else {
+    state.cover = 0;
+    state.flap = flapClosedAngle * (1 - (pct-50)/50);
+  }
 }
 
 /* ---------------- zagięcie kartki (page curl) ---------------- */
 const shadeFor = ang => clamp(0.34 - 0.34*Math.cos((ang + state.orbitY) * Math.PI/180), 0, 0.55);
 const bendEnvelope = angle => Math.pow(Math.sin(Math.PI * clamp(Math.abs(angle)/180, 0, 1)), 0.55);
 
-function updateLeaf(leaf, pw, ph){
-  const angle = state[leaf.key];
+function updateLeaf(leaf, frame){
+  const angle = leaf.key ? state[leaf.key] : 0;
   const env = bendEnvelope(angle);
   if (env < 0.004){
     if (!leaf.flat){
-      leaf.segs.forEach(s => {
-        s.el.style.transform = 'none';
-        s.el.style.removeProperty('--shf');
-        s.el.style.removeProperty('--shb');
+      leaf.segs.forEach(sg => {
+        sg.el.style.transform = 'none';
+        sg.shCache = '';
+        ['--shf','--shf2','--shb','--shb2'].forEach(v => sg.el.style.removeProperty(v));
       });
       leaf.flat = true;
     }
-    leaf.el.style.setProperty('--shf', shadeFor(angle).toFixed(3));
-    leaf.el.style.setProperty('--shb', shadeFor(angle + 180).toFixed(3));
+    const sf = shadeFor(angle).toFixed(3), sb = shadeFor(angle + 180).toFixed(3);
+    leaf.el.style.setProperty('--shf', sf);
+    leaf.el.style.setProperty('--shf2', sf);
+    leaf.el.style.setProperty('--shb', sb);
+    leaf.el.style.setProperty('--shb2', sb);
     return;
   }
+  /* pierwsze zagięcie przed zbudowaniem siatki w bezczynności — budujemy teraz */
+  if (leaf.curl !== false && !leaf.meshed) buildLeaf(leaf, true);
   leaf.flat = false;
-  const bend = leaf.dirSmooth * 62 * env;      // kąt lokalny przy wolnej krawędzi/rogu [°]
-  const segW = pw / COLS, segH = ph / ROWS;
+  const cols = leaf.cols || COLS, rows = leaf.rows || ROWS;
+  const mirror = leaf.hinge === 'right' ? -1 : 1;
+  // kąt lokalny przy wolnej krawędzi/rogu [°]; dla zawiasu po prawej krzywa
+  // jest lustrzana, więc znak zagięcia też się odwraca
+  const bend = mirror * leaf.dirSmooth * 62 * env;
+  const leafW = leaf.widthMm * baseScale, leafH = frame.ph;
+  const segW = leafW / cols, segH = leafH / rows;
   const wRow = [];
-  for (let r=0;r<ROWS;r++){
-    const v = (r + .5) / ROWS;
-    wRow.push(0.42 + 0.58 * Math.exp(-Math.pow(v - leaf.grabV, 2) / 0.16));
+  for (let r=0;r<rows;r++){
+    const v = (r + .5) / rows;
+    /* łagodniejszy kontrast między wierszami niż dawniej (0,42+0,58): mniejsze
+       uskoki dy na wolnej krawędzi, róg nadal wyraźnie wyprzedza ruch */
+    wRow.push(0.58 + 0.42 * Math.exp(-Math.pow(v - leaf.grabV, 2) / 0.16));
   }
-  // całkowanie krzywej kartki wzdłuż szerokości, osobno dla każdego wiersza
+  // całkowanie krzywej kartki od zawiasu do wolnej krawędzi, osobno dla wierszy
   const rowsData = [];
-  for (let r=0;r<ROWS;r++){
+  for (let r=0;r<rows;r++){
     let x = 0, z = 0; const arr = [];
-    for (let c=0;c<COLS;c++){
-      const u = (c + .5) / COLS;
+    for (let c=0;c<cols;c++){
+      const u = (c + .5) / cols;
       const g = Math.pow(u, 1.55) * wRow[r];
       const alpha = bend * g, rad = alpha * Math.PI/180;
       arr.push({cx:x + segW/2*Math.cos(rad), cz:z - segW/2*Math.sin(rad), alpha, u, g});
@@ -572,68 +1017,216 @@ function updateLeaf(leaf, pw, ph){
     rowsData.push(arr);
   }
   const dirY = (0.5 - leaf.grabV) * 2;        // dolny róg unosi się w górę, górny opada
-  const lift = env * 0.085 * ph;
-  for (const s of leaf.segs){
-    const d = rowsData[s.r][s.c];
-    const dx = d.cx - (s.c + .5) * segW;
-    const dy = dirY * lift * Math.pow(d.u, 2.2) * wRow[s.r];
-    const rUp = Math.max(0, s.r-1), rDn = Math.min(ROWS-1, s.r+1);
-    const dzdy = (rowsData[rDn][s.c].cz - rowsData[rUp][s.c].cz) / ((rDn - rUp) * segH);
-    const rotX = clamp(Math.atan(dzdy) * 180/Math.PI, -35, 35);
-    const rotZ = Math.atan(dirY * lift * wRow[s.r] * 2.2 * Math.pow(d.u, 1.2) / pw) * 180/Math.PI;
-    s.el.style.transform = 'translate3d(' + dx.toFixed(2) + 'px,' + dy.toFixed(2) + 'px,' + d.cz.toFixed(2) +
-      'px) rotateY(' + d.alpha.toFixed(2) + 'deg) rotateX(' + rotX.toFixed(2) + 'deg) rotateZ(' + rotZ.toFixed(2) + 'deg)';
-    const crease = 0.09 * env * d.g;
-    s.el.style.setProperty('--shf', clamp(shadeFor(angle + d.alpha) + (leaf.dirSmooth < 0 ? crease : 0), 0, .62).toFixed(3));
-    s.el.style.setProperty('--shb', clamp(shadeFor(angle + d.alpha + 180) + (leaf.dirSmooth > 0 ? crease : 0), 0, .62).toFixed(3));
+  const lift = env * 0.075 * leafH;
+  /* cień na krawędzi segmentu odległej o u od zawiasu — gradient w segmencie
+     łączy wartości sąsiadów, więc jasność zmienia się ciągle po łuku */
+  const shadeAt = (u, r, back) => {
+    const g = Math.pow(u, 1.55) * wRow[r];
+    const aSeg = mirror * bend * g;
+    const crease = 0.09 * env * g;
+    return clamp(shadeFor(angle + aSeg + (back ? 180 : 0)) +
+      ((bend < 0) !== back ? crease : 0), 0, .62);
+  };
+  for (const sg of leaf.segs){
+    const j = leaf.hinge === 'right' ? cols-1-sg.c : sg.c;   // odległość od zawiasu
+    const d = rowsData[sg.r][j];
+    const dx = mirror * (d.cx - (j + .5) * segW);
+    const dy = dirY * lift * Math.pow(d.u, 2.2) * wRow[sg.r];
+    const rUp = Math.max(0, sg.r-1), rDn = Math.min(rows-1, sg.r+1);
+    const dzdy = (rowsData[rDn][j].cz - rowsData[rUp][j].cz) / ((rDn - rUp) * segH);
+    const rotX = mirror * clamp(Math.atan(dzdy) * 180/Math.PI, -35, 35);
+    const rotZ = mirror * Math.atan(dirY * lift * wRow[sg.r] * 2.2 * Math.pow(d.u, 1.2) / leafW) * 180/Math.PI;
+    const alphaSeg = mirror * d.alpha;
+    sg.el.style.transform = 'translate3d(' + dx.toFixed(2) + 'px,' + dy.toFixed(2) + 'px,' + d.cz.toFixed(2) +
+      'px) rotateY(' + alphaSeg.toFixed(2) + 'deg) rotateX(' + rotX.toFixed(2) + 'deg) rotateZ(' + rotZ.toFixed(2) + 'deg)';
+    /* u lewej/prawej krawędzi segmentu w układzie panelu (front: lewa→prawa;
+       back po obrocie 180°: lokalna lewa = panelowa prawa) */
+    const uL = (leaf.hinge === 'right' ? j+1 : j) / cols;
+    const uR = (leaf.hinge === 'right' ? j : j+1) / cols;
+    const sh = shadeAt(uL, sg.r, false).toFixed(3) + '|' + shadeAt(uR, sg.r, false).toFixed(3) + '|' +
+               shadeAt(uR, sg.r, true).toFixed(3) + '|' + shadeAt(uL, sg.r, true).toFixed(3);
+    if (sh !== sg.shCache){
+      sg.shCache = sh;
+      const v = sh.split('|');
+      sg.el.style.setProperty('--shf', v[0]);
+      sg.el.style.setProperty('--shf2', v[1]);
+      sg.el.style.setProperty('--shb', v[2]);
+      sg.el.style.setProperty('--shb2', v[3]);
+    }
   }
 }
 
 /* ---------------- render sceny ---------------- */
 let pageDrag = null, dragMode = null, cursorPos = null;
+/* blok stron, wybrzuszenie grzbietu broszury, grzbiet i big katalogu,
+   okładka płasko. Grubości wizualne są lekko przeskalowane (symulacja),
+   wartości szacunkowe w mm podaje UI i raport. */
+function renderBookExtras(frame){
+  const extras = [blockLeftEl, blockRightEl, spineBulgeEl, hingeStripEl, flatCoverEl];
+  if (!isBook()){ extras.forEach(el => el.style.display = 'none'); return; }
+  const P = product();
+  if (state.catalogFlat){
+    activeLeaves.forEach(leaf => leaf.el.style.display = 'none');
+    [blockLeftEl, blockRightEl, spineBulgeEl, hingeStripEl].forEach(el => el.style.display = 'none');
+    const flatW = sheetWidthMm(), sp = spineMm();
+    flatCoverEl.style.display = 'block';
+    flatCoverEl.style.left = (-flatW/2*baseScale) + 'px';
+    flatCoverEl.style.width = (flatW*baseScale) + 'px';
+    const url = coverFlatUrl();
+    if (url) flatCoverEl.style.backgroundImage = 'url("' + url + '")';
+    const creases = [204, 210, 210+sp, 216+sp].map((x,i) =>
+      '<div class="crease' + (i===1||i===2 ? ' spine' : '') + '" style="left:' + (x/flatW*100) + '%"></div>').join('');
+    if (flatCoverEl.dataset.creases !== creases){
+      flatCoverEl.innerHTML = creases;
+      flatCoverEl.dataset.creases = creases;
+    }
+    return;
+  }
+  flatCoverEl.style.display = 'none';
+  activeLeaves.forEach(leaf => {
+    leaf.el.style.display = (leaf.frontPanel == null && leaf.backPanel == null) ? 'none' : '';
+  });
+  const views = bookViewCount(), v = clamp(state.bookView, 0, views-1);
+  const progress = views > 1 ? v/(views-1) : 0;
+  const sheets = Math.max(1, Math.round(totalPages()/4));
+  const totalBlockMm = isCatalog()
+    ? clamp(4 + spineEstimateMm()*1.6, 5, 16)
+    : clamp(3 + sheets*0.45, 4, 13);
+  const creepMm = isCatalog() ? 0 : clamp((sheets-2)*0.18, 0, 3.5) * Math.sin(Math.PI*progress);
+  const cur = bookViewPages(v);
+  const setupBlock = (el, side, frac) => {
+    const thickMm = totalBlockMm * frac;
+    const show = thickMm > 0.5 && (side === 'left' ? (cur.left != null || v > 0) : (cur.right != null || v < views-1));
+    el.style.display = show ? 'block' : 'none';
+    if (!show) return;
+    el.style.width = (210*baseScale) + 'px';
+    el.style.left = ((side === 'left' ? -210 - creepMm : creepMm) * baseScale) + 'px';
+    el.style.transform = 'translateZ(' + (-thickMm*baseScale).toFixed(1) + 'px)';
+    el.style.opacity = String(clamp(0.35 + thickMm/14, 0.4, 0.95));
+  };
+  setupBlock(blockLeftEl, 'left', progress);
+  setupBlock(blockRightEl, 'right', 1-progress);
+  // grzbiet
+  spineBulgeEl.style.display = 'block';
+  if (isCatalog()){
+    const sp = spineMm();
+    const spineX = v <= 0 ? -sp : v >= views-1 ? 0 : -sp/2;
+    spineBulgeEl.style.left = (spineX*baseScale) + 'px';
+    spineBulgeEl.style.width = Math.max(3, sp*baseScale) + 'px';
+    spineBulgeEl.style.transform = 'translateZ(-1px)';
+    spineBulgeEl.style.borderRadius = '2px';
+    const url = coverSliceUrl('spine');
+    spineBulgeEl.style.backgroundImage = url ? 'url("' + url + '")' : '';
+    spineBulgeEl.style.backgroundSize = '100% 100%';
+  } else {
+    const bulgeMm = clamp(2.5 + sheets*0.4, 3, 13);
+    spineBulgeEl.style.left = (-bulgeMm/2*baseScale) + 'px';
+    spineBulgeEl.style.width = (bulgeMm*baseScale) + 'px';
+    spineBulgeEl.style.transform = 'translateZ(-1.5px)';
+    spineBulgeEl.style.borderRadius = '50%/6px';
+    spineBulgeEl.style.backgroundImage = '';
+  }
+  // big otwierający katalogu: pasek 6 mm przy grzbiecie zostaje w płaszczyźnie bloku
+  if (isCatalog()){
+    const backView = v >= views-1;
+    hingeStripEl.style.display = 'block';
+    hingeStripEl.style.width = (6*baseScale) + 'px';
+    hingeStripEl.style.left = (backView ? -6*baseScale : 0) + 'px';
+    hingeStripEl.style.transform = 'translateZ(1.6px)';
+    hingeStripEl.style.boxShadow = backView
+      ? 'inset 1.5px 0 0 rgba(0,0,0,.28)' : 'inset -1.5px 0 0 rgba(0,0,0,.28)';
+    const url = coverSliceUrl(backView ? 'backStrip' : 'frontStrip');
+    hingeStripEl.style.backgroundImage = url ? 'url("' + url + '")' : '';
+    hingeStripEl.style.backgroundSize = '100% 100%';
+  } else hingeStripEl.style.display = 'none';
+}
 function render3D(){
+  state.orbitY = ((state.orbitY + 540) % 360) - 180;
   const frame = productFrame();
-  const pw = frame.pw, ph = frame.ph;
   // kierunek zagięcia podąża za kierunkiem ruchu liścia (płynnie przy zawracaniu)
-  [leaves.A, leaves.B].forEach(leaf => {
+  for (const leaf of activeLeaves){
+    if (!leaf.key) continue;
     const ang = state[leaf.key], d = ang - leaf.prevAngle;
     if (Math.abs(d) > 0.01){
       leaf.dirTarget = Math.sign(d);
       leaf.dirSmooth += (leaf.dirTarget - leaf.dirSmooth) * Math.min(1, Math.abs(d)/20);
     }
     leaf.prevAngle = ang;
-  });
+  }
   bookWrap.style.transform =
     'rotateX(' + state.orbitX + 'deg) rotateY(' + state.orbitY + 'deg) scale(' + state.zoom + ')';
-  bookEl.style.transform = 'translateX(' + (-frame.center) + 'px)';
-  leafAEl.style.transform = 'translateZ(2.2px) rotateY(' + state.a + 'deg)';
-  // po przekroczeniu połowy zamykania na stronę 4 liść tylny ląduje na wierzchu
-  leafBEl.style.transform = 'translateZ(' + (state.b < -90 ? 4.4 : 0) + 'px) rotateY(' + state.b + 'deg)';
-  updateLeaf(leaves.A, pw, ph);
-  updateLeaf(leaves.B, pw, ph);
-  const spread = (frame.maxX - frame.minX) / pw;
-  floorShadow.style.width = (pw * (0.9 + 0.75*spread) * state.zoom) + 'px';
+  bookEl.style.transform = 'translateX(' + (-frame.centerMm * baseScale) + 'px)';
+  for (const leaf of activeLeaves){
+    const angle = leaf.key ? state[leaf.key] : 0;
+    // po przekroczeniu połowy zamykania na stronę 4 liść tylny ląduje na wierzchu
+    const z = (!isTri() && leaf.key === 'b' && state.b < -90) ? 4.4 : leaf.z;
+    leaf.el.style.transform = 'translateZ(' + z + 'px) rotateY(' + angle + 'deg)';
+    updateLeaf(leaf, frame);
+  }
+  renderBookExtras(frame);
+  floorShadow.style.width = ((frame.widthMm*baseScale*0.92 + 70) * state.zoom) + 'px';
   floorShadow.style.opacity = String(clamp(0.95 - Math.abs(state.orbitX)/90, .35, .95));
   // zagięty róg-podpowiedź i tekst podpowiedzi zależne od stanu
   const st = stableState();
+  const P = product();
   const showDogs = !!st && !state.playing && !state.measureMode && !pageDrag;
-  leaves.A.dogFront.classList.toggle('show', showDogs && st === 'closed');
-  leaves.A.dogBack.classList.toggle('show', showDogs && st === 'open');
-  leaves.B.dogFront.classList.toggle('show', showDogs && st === 'open');
-  leaves.B.dogBack.classList.toggle('show', showDogs && st === 'back');
-  const hint = state.measureMode
-    ? 'Pomiar na widoku frontalnym: przytrzymaj LPM i przeciągnij — puść, aby linia zniknęła · klik kółkiem lub Esc = wyjście'
-    : st === 'closed' ? 'Złap prawy róg okładki i przeciągnij w lewo · tło = obrót widoku'
-    : st === 'open' ? 'Złap prawy róg strony 3 i przeciągnij w lewo — zamkniesz na stronie 4'
-    : st === 'back' ? 'Zamknięta na stronie 4 · złap lewy róg i przeciągnij w prawo'
-    : st === 'spread' ? 'Rozkładówka zewnętrzna 4–1 · tło = obrót widoku'
-    : 'Przeciągnij tło, aby obrócić · kółko = zoom · klik kółkiem = pomiar';
+  const dog = (leaf, side, on) => {
+    const el = side === 'front' ? leaf.dogFront : leaf.dogBack;
+    if (el) el.classList.toggle('show', !!on);
+  };
+  if (isBook()){
+    dog(leaves.A,'front', showDogs && st !== 'back' && st !== 'spread');
+    dog(leaves.C,'front', showDogs && (st === 'open' || st === 'back'));
+    dog(leaves.B,'front', false); dog(leaves.B,'back', false);
+    dog(leaves.D,'front', false); dog(leaves.D,'back', false);
+  } else if (!isTri()){
+    dog(leaves.A,'front', showDogs && st === 'closed');
+    dog(leaves.A,'back',  showDogs && st === 'open');
+    dog(leaves.B,'front', showDogs && st === 'open');
+    dog(leaves.B,'back',  showDogs && st === 'back');
+    dog(leaves.C,'front', false); dog(leaves.C,'back', false);
+  } else {
+    dog(leaves.A,'back',  showDogs && st === 'closed');                    // okładka 1
+    dog(leaves.A,'front', showDogs && st === 'coverOpen');                 // wnętrze okładki
+    dog(leaves.C,'back',  showDogs && st === 'coverOpen' && P.fold === 'C'); // panel wsuwany 2
+    dog(leaves.C,'front', showDogs && st === 'open');                      // wolny panel wnętrza
+    dog(leaves.B,'front', false); dog(leaves.B,'back', false);
+  }
+  const extOrder = P.ext.map(c => c.p).join('–');
+  const intOrder = P.int.map(c => c.p).join('–');
+  let hint;
+  if (state.measureMode)
+    hint = 'Pomiar na widoku frontalnym: przytrzymaj LPM i przeciągnij — puść, aby linia zniknęła · klik kółkiem lub Esc = wyjście';
+  else if (isBook()){
+    const cur = bookViewPages(clamp(state.bookView,0,bookViewCount()-1));
+    hint = state.catalogFlat ? 'Okładka płasko: tył | grzbiet | przód · przerywane linie = bigi otwierające 6 mm od grzbietu'
+      : st === 'closed' ? 'Złap prawy róg okładki i przeciągnij w lewo · tło = obrót widoku'
+      : st === 'back' ? 'Tył okładki · złap lewy róg i przeciągnij w prawo'
+      : 'Rozkładówka ' + pageLabel(cur.left) + ' – ' + pageLabel(cur.right) +
+        ' · złap róg kartki, aby przewrócić · tło = obrót';
+  }
+  else if (false)
+    hint = 'Pomiar na widoku frontalnym: przytrzymaj LPM i przeciągnij — puść, aby linia zniknęła · klik kółkiem lub Esc = wyjście';
+  else if (!isTri())
+    hint = st === 'closed' ? 'Złap prawy róg okładki i przeciągnij w lewo · tło = obrót widoku'
+      : st === 'open' ? 'Złap prawy róg strony 3 i przeciągnij w lewo — zamkniesz na stronie 4'
+      : st === 'back' ? 'Zamknięta na stronie 4 · złap lewy róg i przeciągnij w prawo'
+      : st === 'spread' ? 'Rozkładówka zewnętrzna 4–1 · tło = obrót widoku'
+      : 'Przeciągnij tło, aby obrócić · kółko = zoom · klik kółkiem = pomiar';
+  else
+    hint = st === 'closed' ? 'Złap prawy róg okładki i przeciągnij w lewo · tło = obrót widoku'
+      : st === 'coverOpen' && P.fold === 'C' ? 'Złap lewy róg panelu wsuwanego (2) i przeciągnij w prawo — wysuniesz wnętrze'
+      : st === 'coverOpen' ? 'Złap lewą krawędź środkowego panelu i przeciągnij w prawo — rozwiniesz harmonijkę'
+      : st === 'open' ? 'Wnętrze ' + intOrder + ' · złap prawy róg i przeciągnij w lewo, aby złożyć'
+      : st === 'back' ? 'Tył — panel ' + P.backPanel + ' · tło = obrót widoku'
+      : st === 'spread' ? 'Rozkładówka zewnętrzna ' + extOrder + ' · tło = obrót widoku'
+      : 'Przeciągnij tło, aby obrócić · kółko = zoom · klik kółkiem = pomiar';
   if (hintEl.textContent !== hint) hintEl.textContent = hint;
   if (!state.playing && !state.tween && !pageDrag){
     $$('.preset').forEach(b => b.classList.toggle('active', b.dataset.preset === st));
   }
   // synchronizacja kontrolek
-  const openPct = clamp(-state.a / 180 * 100, 0, 100);
+  const openPct = openPercent();
   const slider = $('#openSlider');
   if (document.activeElement !== slider) slider.value = openPct;
   $('#openVal').textContent = Math.round(openPct) + '%';
@@ -672,13 +1265,17 @@ function sizeCanvas(cv, w, h){
 }
 function drawRulers(frame){
   frame = frame || productFrame();
-  const showFold = state.rulers && frame.widthMm > 300;
-  if (showFold && Math.abs(state.orbitY) < 18){
-    foldGuide.style.display = 'block';
-    foldGuide.style.left = (frame.originX + 210 * frame.scale) + 'px';
-    foldGuide.style.top = frame.originY + 'px';
-    foldGuide.style.height = (297 * frame.scale) + 'px';
-  } else foldGuide.style.display = 'none';
+  const frontal = Math.abs(Math.cos(state.orbitY * Math.PI/180)) > 0.94;
+  const foldPositions = frame.foldRelMm.filter(fx => fx > 4 && fx < frame.widthMm - 4);
+  const showFold = state.rulers && frontal && foldPositions.length > 0;
+  foldGuides.forEach((guide, i) => {
+    if (showFold && foldPositions[i] != null){
+      guide.style.display = 'block';
+      guide.style.left = (frame.originX + foldPositions[i] * frame.scale) + 'px';
+      guide.style.top = frame.originY + 'px';
+      guide.style.height = (frame.heightMm * frame.scale) + 'px';
+    } else guide.style.display = 'none';
+  });
   if (!state.rulers) return;
   const col = themeColors();
   const scale = frame.scale;
@@ -708,16 +1305,19 @@ function drawRulers(frame){
     }
     ctx.globalAlpha = 1;
     if (showFold){
-      const fx = frame.originX + 210*scale;
-      ctx.strokeStyle = col.accent; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(fx, 0); ctx.lineTo(fx, h); ctx.stroke();
-      ctx.lineWidth = 1; ctx.fillStyle = col.accent;
-      ctx.beginPath(); ctx.moveTo(fx-4,0); ctx.lineTo(fx+4,0); ctx.lineTo(fx,6); ctx.closePath(); ctx.fill();
-      ctx.font = '700 8.5px "IBM Plex Mono", monospace'; ctx.textAlign = 'left';
-      const txt = 'skład 210', tw = ctx.measureText(txt).width;
-      ctx.globalAlpha = .92; ctx.fillStyle = col.surface;
-      ctx.fillRect(fx+3, 13, tw+6, 11); ctx.globalAlpha = 1;
-      ctx.fillStyle = col.accent; ctx.fillText(txt, fx+6, 21.5);
+      for (const foldMm of foldPositions){
+        const fx = frame.originX + foldMm*scale;
+        ctx.strokeStyle = col.accent; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(fx, 0); ctx.lineTo(fx, h); ctx.stroke();
+        ctx.lineWidth = 1; ctx.fillStyle = col.accent;
+        ctx.beginPath(); ctx.moveTo(fx-4,0); ctx.lineTo(fx+4,0); ctx.lineTo(fx,6); ctx.closePath(); ctx.fill();
+        ctx.font = '700 8.5px "IBM Plex Mono", monospace'; ctx.textAlign = 'left';
+        const txt = 'skład ' + fmt0(foldMm), tw = ctx.measureText(txt).width;
+        const bx = fx + tw + 9 > w ? fx - tw - 9 : fx + 3;
+        ctx.globalAlpha = .92; ctx.fillStyle = col.surface;
+        ctx.fillRect(bx, 13, tw+6, 11); ctx.globalAlpha = 1;
+        ctx.fillStyle = col.accent; ctx.fillText(txt, bx+3, 21.5);
+      }
     }
     if (cursorPos){
       const x = cursorPos.x;
@@ -739,7 +1339,7 @@ function drawRulers(frame){
     ctx.globalAlpha = .92; ctx.fillStyle = col.surface; ctx.fillRect(0,0,w,h);
     ctx.globalAlpha = 1; ctx.fillStyle = col.line; ctx.fillRect(w-1,0,1,h);
     const mm0 = Math.max(0, Math.floor(-frame.originY/scale));
-    const mm1 = Math.min(297, Math.ceil((h - frame.originY)/scale));
+    const mm1 = Math.min(Math.round(frame.heightMm), Math.ceil((h - frame.originY)/scale));
     ctx.font = '9px "IBM Plex Mono", monospace'; ctx.textAlign = 'right';
     for (let mm=mm0; mm<=mm1; mm++){
       const y = frame.originY + mm*scale;
@@ -774,22 +1374,23 @@ function queueRulers(){
 }
 
 /* ---------------- prostowanie widoku + narzędzie pomiarowe ----------------
-   Widok prosty = frontalny (orbitX/orbitY = 0), produkt wyśrodkowany
-   i dopasowany skalą do sceny z marginesem na miarki i etykietę.
-   Wtedy rama produktu pokrywa się z ekranem: 0 mm na miarce = lewa/
-   górna krawędź formatu netto, a pomiar przeciągnięciem jest dokładny. */
+   Widok prosty = frontalny (orbitX = 0, orbitY = 0 albo 180 dla strony
+   zewnętrznej/tyłu), produkt wyśrodkowany i dopasowany skalą do sceny
+   z marginesem na miarki i etykietę. Wtedy rama produktu pokrywa się
+   z ekranem: 0 mm na miarce = lewa/górna krawędź formatu netto,
+   a pomiar przeciągnięciem jest dokładny. */
 let straightenTarget = null;   // cel trwającego prostowania (do domknięcia przy starcie pomiaru)
 function fitZoom(widthMm){
   const frame = productFrame();
   const margin = 46;           // miejsce na miarkę pionową/poziomą, podpowiedź i etykietę
-  const prodW = Math.max(1, widthMm) / 210 * frame.pw;
-  const zoom = Math.min((frame.stageW - 2*margin) / prodW,
-                        (frame.stageH - 2*margin) / frame.ph);
+  const zoom = Math.min((frame.stageW - 2*margin) / (Math.max(1, widthMm) * baseScale),
+                        (frame.stageH - 2*margin) / (product().panelH * baseScale));
   return clamp(zoom, .45, 1.9);
 }
 function straightenView(dur){
-  const target = {orbitX:0, orbitY:0, zoom:fitZoom(productFrame().widthMm)};
-  if (Math.abs(state.orbitX) < .05 && Math.abs(state.orbitY) < .05 &&
+  const side = Math.abs(state.orbitY) > 90 ? 180 : 0;
+  const target = {orbitX:0, orbitY:side, zoom:fitZoom(productFrame().widthMm)};
+  if (Math.abs(state.orbitX) < .05 && Math.abs(Math.abs(state.orbitY) - side) < .05 &&
       Math.abs(state.zoom - target.zoom) < .005){
     straightenTarget = null;
     Object.assign(state, target);
@@ -929,47 +1530,85 @@ function rafLoop(ts){
   if (state.tween){
     const tw = state.tween; tw.t += dt / tw.dur;
     const k = (EASINGS[tw.ease] || smooth)(clamp(tw.t, 0, 1));
-    ['a','b','orbitX','orbitY','zoom'].forEach(key => { state[key] = lerp(tw.from[key], tw.to[key], k); });
+    ['a','b','cover','flap','orbitX','zoom'].forEach(key => { state[key] = lerp(tw.from[key], tw.to[key], k); });
+    const orbitDelta = ((tw.to.orbitY - tw.from.orbitY + 540) % 360) - 180;
+    state.orbitY = tw.from.orbitY + orbitDelta * k;
     if (tw.t >= 1){ state.tween = null; render3D(); if (tw.onDone) tw.onDone(); }
     else render3D();
   } else if (state.playing){
-    state.playT = (state.playT + dt) % SEQUENCE.total;
+    state.playT = (state.playT + dt) % currentSequence().total;
     applySequence(state.playT);
     render3D();
   }
   requestAnimationFrame(rafLoop);
 }
+const TWEEN_KEYS = ['a','b','cover','flap','orbitX','orbitY','zoom'];
 function tweenTo(to, dur, ease, onDone){
   stopPlay();
-  [leaves.A, leaves.B].forEach(leaf => {
-    if (to[leaf.key] != null && Math.abs(to[leaf.key] - state[leaf.key]) > 35)
+  for (const leaf of activeLeaves){
+    if (leaf.key && to[leaf.key] != null && Math.abs(to[leaf.key] - state[leaf.key]) > 35)
       leaf.dirSmooth = leaf.dirTarget = Math.sign(to[leaf.key] - state[leaf.key]);
-  });
-  state.tween = { t:0, dur: dur||1.15, ease: ease||'smooth', onDone: onDone||null,
-    from:{a:state.a,b:state.b,orbitX:state.orbitX,orbitY:state.orbitY,zoom:state.zoom},
-    to:Object.assign({a:state.a,b:state.b,orbitX:state.orbitX,orbitY:state.orbitY,zoom:state.zoom}, to) };
+  }
+  const from = {}, target = {};
+  TWEEN_KEYS.forEach(key => { from[key] = state[key]; target[key] = to[key] != null ? to[key] : state[key]; });
+  state.tween = { t:0, dur: dur||1.15, ease: ease||'smooth', onDone: onDone||null, from, to:target };
 }
-const PRESETS = {
-  closed:{a:0,    b:0,    orbitX:10, orbitY:-22},
-  open:  {a:-180, b:0,    orbitX:8,  orbitY:0},
-  back:  {a:-180, b:-180, orbitX:10, orbitY:22},
-  spread:{a:0,    b:180,  orbitX:8,  orbitY:0},
-};
-/* sekwencja: okładka -> środek 2–3 -> zamknięta na 4 -> środek -> okładka -> rozkładówka zewn. */
-const SEQUENCE = (() => {
-  const keys = [
-    {hold:1.2, move:2.0, v:{a:0,    b:0,    orbitX:10, orbitY:-22}},  // zamknięta (1)
-    {hold:1.6, move:2.0, v:{a:-180, b:0,    orbitX:8,  orbitY:0}},    // środek 2–3
-    {hold:1.4, move:1.9, v:{a:-180, b:-180, orbitX:10, orbitY:22}},   // zamknięta na 4
-    {hold:0.9, move:1.9, v:{a:-180, b:0,    orbitX:8,  orbitY:0}},    // znów środek
-    {hold:0.7, move:1.9, v:{a:0,    b:0,    orbitX:10, orbitY:-22}},  // okładka
-    {hold:1.4, move:1.9, v:{a:0,    b:180,  orbitX:8,  orbitY:0}},    // rozkładówka zewnętrzna
-  ];
+function presetsForProduct(){
+  if (isBook()) return {
+    closed:{orbitX:10, orbitY:-22},
+    open:  {orbitX:8,  orbitY:0},
+    back:  {orbitX:10, orbitY:22},
+    spread:{orbitX:8,  orbitY:0},
+  };
+  if (!isTri()) return {
+    closed:{a:0,    b:0,    orbitX:10, orbitY:-22},
+    open:  {a:-180, b:0,    orbitX:8,  orbitY:0},
+    back:  {a:-180, b:-180, orbitX:10, orbitY:22},
+    spread:{a:0,    b:180,  orbitX:8,  orbitY:0},
+  };
+  const flapClosed = product().fold === 'Z' ? 180 : -180;
+  return {
+    closed:{cover:180, flap:flapClosed, orbitX:10, orbitY:-22},
+    open:  {cover:0,   flap:0,          orbitX:8,  orbitY:0},
+    back:  {cover:180, flap:flapClosed, orbitX:10, orbitY:158},
+    spread:{cover:0,   flap:0,          orbitX:8,  orbitY:180},
+  };
+}
+/* sekwencja odtwarzania zależna od produktu; w składach trójdzielnych
+   etapy: okładka -> panel boczny -> wnętrze -> rozkładówka zewnętrzna -> składanie */
+let sequenceCache = {};
+function currentSequence(){
+  const id = state.productId;
+  if (sequenceCache[id]) return sequenceCache[id];
+  let keys;
+  if (isBook()){
+    keys = [{hold:1, move:1, v:{orbitX:10, orbitY:-22}}];
+  } else if (!isTri()){
+    keys = [
+      {hold:1.2, move:2.0, v:{a:0,    b:0,    orbitX:10, orbitY:-22}},  // zamknięta (1)
+      {hold:1.6, move:2.0, v:{a:-180, b:0,    orbitX:8,  orbitY:0}},    // środek 2–3
+      {hold:1.4, move:1.9, v:{a:-180, b:-180, orbitX:10, orbitY:22}},   // zamknięta na 4
+      {hold:0.9, move:1.9, v:{a:-180, b:0,    orbitX:8,  orbitY:0}},    // znów środek
+      {hold:0.7, move:1.9, v:{a:0,    b:0,    orbitX:10, orbitY:-22}},  // okładka
+      {hold:1.4, move:1.9, v:{a:0,    b:180,  orbitX:8,  orbitY:0}},    // rozkładówka zewnętrzna
+    ];
+  } else {
+    const fc = product().fold === 'Z' ? 180 : -180;
+    keys = [
+      {hold:1.2, move:1.9, v:{cover:180, flap:fc, orbitX:10, orbitY:-22}}, // zamknięta (okładka 1)
+      {hold:1.3, move:1.9, v:{cover:0,   flap:fc, orbitX:8,  orbitY:0}},   // okładka otwarta
+      {hold:1.6, move:2.2, v:{cover:0,   flap:0,  orbitX:8,  orbitY:0}},   // wnętrze płasko
+      {hold:1.5, move:2.2, v:{cover:0,   flap:0,  orbitX:8,  orbitY:180}}, // rozkładówka zewnętrzna
+      {hold:0.8, move:1.9, v:{cover:0,   flap:0,  orbitX:8,  orbitY:0}},   // znów wnętrze
+      {hold:0.8, move:1.9, v:{cover:0,   flap:fc, orbitX:8,  orbitY:0}},   // panel boczny złożony
+    ];
+  }
   let total = 0; keys.forEach(k => { k.start = total; total += k.hold + k.move; });
-  return {keys, total};
-})();
+  sequenceCache[id] = {keys, total};
+  return sequenceCache[id];
+}
 function applySequence(t){
-  const keys = SEQUENCE.keys;
+  const keys = currentSequence().keys;
   for (let i=0;i<keys.length;i++){
     const k = keys[i], next = keys[(i+1)%keys.length];
     const local = t - k.start;
@@ -977,22 +1616,62 @@ function applySequence(t){
     if (local < k.hold) Object.assign(state, k.v);
     else {
       const p = smooth((local - k.hold) / k.move);
-      ['a','b','orbitX','orbitY'].forEach(key => { state[key] = lerp(k.v[key], next.v[key], p); });
+      for (const key of Object.keys(next.v)){
+        if (key === 'orbitY'){
+          const delta = ((next.v.orbitY - k.v.orbitY + 540) % 360) - 180;
+          state.orbitY = k.v.orbitY + delta * p;
+        } else if (k.v[key] != null) state[key] = lerp(k.v[key], next.v[key], p);
+      }
     }
     return;
   }
 }
 function stopPlay(){
   playPending = false;
+  if (state.playTimer){ clearTimeout(state.playTimer); state.playTimer = null; }
   if (!state.playing) return;
   state.playing = false;
   $('#playBtn').textContent = '▶ Odtwórz animację';
   $('#playBtn').classList.remove('active');
 }
+function playBookStep(){
+  if (!state.playing || !isBook()) return;
+  const last = bookViewCount()-1;
+  const steps = Array.from(new Set([0,1,2,Math.floor(last/2),last-1,last].filter(v => v>=0 && v<=last)));
+  state.playStep = (state.playStep + 1) % steps.length;
+  const target = steps[state.playStep];
+  const schedule = ms => { state.playTimer = setTimeout(playBookStep, ms); };
+  if (target === state.bookView + 1 && target <= last){
+    tweenTo({a:-180, orbitX:8, orbitY:0}, 1.5, 'smooth', () => {
+      if (!state.playing) return;
+      setBookView(target);
+      schedule(1100);
+    });
+    playPending = true;   // tweenTo woła stopPlay — przywracamy odtwarzanie
+    state.playing = true;
+    $('#playBtn').textContent = '❚❚ Pauza';
+    $('#playBtn').classList.add('active');
+  } else {
+    setBookView(target);
+    tweenTo({orbitX: target===0||target===last ? 10 : 8,
+             orbitY: target===0 ? -22 : target===last ? 22 : 0}, 1.1, 'out');
+    playPending = true;
+    state.playing = true;
+    $('#playBtn').textContent = '❚❚ Pauza';
+    $('#playBtn').classList.add('active');
+    schedule(1900);
+  }
+}
 function startPlay(){
-  leaves.A.grabV = leaves.B.grabV = 1;
-  leaves.A.dirSmooth = leaves.B.dirSmooth = -1;
+  activeLeaves.forEach(leaf => { leaf.grabV = 1; leaf.dirSmooth = -1; });
   state.playing = true; state.playT = 0;
+  if (isBook()){
+    state.playStep = 0;
+    setBookView(0);
+    state.orbitX = 10; state.orbitY = -22;
+    render3D();
+    state.playTimer = setTimeout(playBookStep, 1200);
+  }
   $('#playBtn').textContent = '❚❚ Pauza';
   $('#playBtn').classList.add('active');
   $$('.preset').forEach(b => b.classList.remove('active'));
@@ -1001,20 +1680,45 @@ $('#playBtn').addEventListener('click', () => {
   if (state.measureMode) setMeasureMode(false);   // animacja obraca widok — pomiar kończymy
   straightenTarget = null;
   if (state.playing || playPending){ stopPlay(); state.tween = null; render3D(); return; }
+  if (isBook()){ state.tween = null; startPlay(); return; }
   if (stableState() === 'closed'){ state.tween = null; startPlay(); }
   else {
     playPending = true;
-    tweenTo(PRESETS.closed, 0.8, 'out', () => { if (playPending){ playPending = false; startPlay(); } });
+    tweenTo(presetsForProduct().closed, 0.8, 'out', () => { if (playPending){ playPending = false; startPlay(); } });
     playPending = true;   // tweenTo woła stopPlay — przywracamy flagę
   }
 });
 $$('.preset').forEach(btn => btn.addEventListener('click', () => {
-  leaves.A.grabV = leaves.B.grabV = 1;
-  const preset = PRESETS[btn.dataset.preset];
+  activeLeaves.forEach(leaf => { leaf.grabV = 1; });
+  const preset = presetsForProduct()[btn.dataset.preset];
+  if (isBook()){
+    const name = btn.dataset.preset, last = bookViewCount()-1;
+    if (name === 'spread' && isCatalog()){
+      state.catalogFlat = true;
+      state.a = 0; state.cover = 0;
+      updateBookNav();
+    } else {
+      state.catalogFlat = false;
+      setBookView(name === 'closed' ? 0 : name === 'open' ? 1 : name === 'back' ? last : Math.floor(last/2));
+    }
+    if (state.measureMode){
+      const widthMm = state.catalogFlat ? sheetWidthMm() : (name === 'open' || name === 'spread') ? 420 : 210;
+      const target = {a:0, b:0, cover:0, flap:0, orbitX:0, orbitY:0, zoom:fitZoom(widthMm)};
+      straightenTarget = target;
+      tweenTo(target, 1.1, 'out', () => { straightenTarget = null; });
+    } else {
+      straightenTarget = null;
+      tweenTo(Object.assign({a:0,b:0,cover:0,flap:0}, preset), 1.1, 'out');
+    }
+    render3D();
+    return;
+  }
   if (state.measureMode){
     /* w trybie pomiaru zmiana stanu zostaje frontalna i dopasowana skalą */
-    const widthMm = (btn.dataset.preset === 'open' || btn.dataset.preset === 'spread') ? 420 : 210;
-    const target = {a:preset.a, b:preset.b, orbitX:0, orbitY:0, zoom:fitZoom(widthMm)};
+    const P = product();
+    const widthMm = (btn.dataset.preset === 'open' || btn.dataset.preset === 'spread') ? P.sheetW : P.foldedW;
+    const side = (btn.dataset.preset === 'back' || btn.dataset.preset === 'spread') ? 180 : 0;
+    const target = Object.assign({}, preset, {orbitX:0, orbitY:side, zoom:fitZoom(widthMm)});
     straightenTarget = target;
     tweenTo(target, 1.1, 'out', () => { straightenTarget = null; });
   } else {
@@ -1025,14 +1729,25 @@ $$('.preset').forEach(btn => btn.addEventListener('click', () => {
 $('#openSlider').addEventListener('input', e => {
   if (state.measureMode && straightenTarget) Object.assign(state, straightenTarget);
   straightenTarget = null;
-  const targetA = -parseFloat(e.target.value) * 1.8;
-  leaves.A.grabV = 1;
-  if (Math.abs(state.b) > 0.5){
+  const pct = parseFloat(e.target.value);
+  activeLeaves.forEach(leaf => { leaf.grabV = 1; });
+  if (isBook()){
+    stopPlay(); state.tween = null;
+    setOpenPercent(pct);
+    updateBookNav();
+    render3D();
+  } else if (!isTri() && Math.abs(state.b) > 0.5){
     // np. zamknięta na stronie 4: najpierw odwijamy liść tylny
-    tweenTo({a:targetA, b:0}, 0.55, 'out');
+    tweenTo({a:-pct * 1.8, b:0}, 0.55, 'out');
+  } else if (isTri() && Math.abs(state.orbitY) > 90){
+    // z widoku tyłu/rozkładówki zewnętrznej najpierw wracamy na stronę wnętrza
+    const target = {orbitX:8, orbitY:0};
+    if (pct <= 50){ target.cover = 180 - pct/50*180; target.flap = product().fold === 'Z' ? 180 : -180; }
+    else { target.cover = 0; target.flap = (product().fold === 'Z' ? 180 : -180) * (1 - (pct-50)/50); }
+    tweenTo(target, 0.7, 'out');
   } else {
     stopPlay(); state.tween = null;
-    state.a = targetA; state.b = 0;
+    setOpenPercent(pct);
     render3D();
   }
 });
@@ -1043,7 +1758,10 @@ $('#zoomSlider').addEventListener('input', e => {
 $('#resetView').addEventListener('click', () => {
   if (state.measureMode){ straightenView(.6); return; }
   straightenTarget = null;
-  const orbitY = state.b < -90 ? 22 : state.a < -90 ? 0 : -22;
+  const st = stableState();
+  const orbitY = st === 'back' ? (isTri() ? 158 : 22)
+    : st === 'spread' ? (isTri() ? 180 : 0)
+    : st === 'open' || st === 'coverOpen' ? 0 : -22;
   tweenTo({orbitX:10, orbitY, zoom:1}, .8, 'out');
 });
 
@@ -1051,31 +1769,55 @@ $('#resetView').addEventListener('click', () => {
 const pointers = new Map(); let pinchDist = 0;
 function hitTestGrab(e){
   if (state.measureMode) return null;
-  let oy = ((state.orbitY % 360) + 540) % 360 - 180;
-  if (Math.abs(oy) > 70) return null;
+  if (Math.abs(state.orbitY) > 70) return null;
   const frame = productFrame();
   const rect = stageEl.getBoundingClientRect();
   const x = e.clientX - rect.left, y = e.clientY - rect.top;
   const cosY = Math.cos(state.orbitY * Math.PI/180);
-  const spineX = frame.stageW/2 + (0 - frame.center) * state.zoom * cosY;
+  const px = mm => frame.stageW/2 + (mm - frame.centerMm) * baseScale * state.zoom * cosY;
   const halfH = frame.ph/2 * state.zoom * Math.cos(state.orbitX * Math.PI/180);
   if (y < frame.stageH/2 - halfH - 24 || y > frame.stageH/2 + halfH + 24) return null;
-  const zone = Math.max(56, frame.pw * state.zoom * 0.24);
+  const zone = Math.max(52, maxPanelW() * baseScale * state.zoom * 0.26);
   const candidates = [];
-  const tryLeaf = leaf => {
-    const edgeX = frame.stageW/2 +
-      (frame.pw * Math.cos(state[leaf.key] * Math.PI/180) - frame.center) * state.zoom * cosY;
-    const inZone = edgeX >= spineX
+  const tryEdge = (leaf, edgeMm, hingeMm, sign, lo, hi) => {
+    const edgeX = px(edgeMm), hingeX = px(hingeMm);
+    const inZone = edgeX >= hingeX
       ? (x >= edgeX - zone && x <= edgeX + 18)
       : (x <= edgeX + zone && x >= edgeX - 18);
-    if (inZone) candidates.push({leaf, dist:Math.abs(x - edgeX)});
+    if (inZone) candidates.push({leaf, sign, lo, hi, dist:Math.abs(x - edgeX)});
   };
-  if (state.b > -25 && state.b < 25) tryLeaf(leaves.A);   // okładka / strona 2 na wierzchu
-  if (state.a < -155) tryLeaf(leaves.B);                  // strona 3 albo zamknięta na 4
+  if (isBook()){
+    if (state.catalogFlat) return null;
+    const cur = bookViewPages(clamp(state.bookView,0,bookViewCount()-1));
+    const hinge = isCatalog() ? 6 : 0, mainW = isCatalog() ? 204 : 210;
+    if (cur.right != null && state.bookView < bookViewCount()-1)
+      tryEdge(leaves.A, hinge + mainW*Math.cos(state.a*Math.PI/180), hinge, 1, -180, 0);
+    if (cur.left != null && state.bookView > 0)
+      tryEdge(leaves.C, -hinge - mainW*Math.cos(state.cover*Math.PI/180), -hinge, 1, 0, 180);
+  } else if (!isTri()){
+    if (state.b > -25 && state.b < 25)
+      tryEdge(leaves.A, 210*Math.cos(state.a*Math.PI/180), 0, 1, -180, 0);
+    if (state.a < -155)
+      tryEdge(leaves.B, 210*Math.cos(state.b*Math.PI/180), 0, 1, -180, 0);
+  } else {
+    const w = triWidths();
+    const coverEdge = -w.cover * Math.cos(state.cover * Math.PI/180);
+    const flapEdge = w.mid + w.flap * Math.cos(state.flap * Math.PI/180);
+    const flapSign = product().fold === 'Z' ? -1 : 1;
+    const flapLo = product().fold === 'Z' ? 0 : -180;
+    const flapHi = product().fold === 'Z' ? 180 : 0;
+    // okładka chwytana, gdy jest na wierzchu (zamknięta) albo gdy panel
+    // boczny jest już złożony (stan coverOpen) — inaczej kolidowałaby z nim
+    if (state.cover > 155 || (state.cover < 25 && Math.abs(state.flap) > 155))
+      tryEdge(leaves.A, coverEdge, 0, 1, 0, 180);
+    // panel boczny chwytany, gdy okładka jest otwarta
+    if (state.cover < 25)
+      tryEdge(leaves.C, flapEdge, w.mid, flapSign, flapLo, flapHi);
+  }
   if (!candidates.length) return null;
   candidates.sort((p,q) => p.dist - q.dist);
   const grabV = clamp((y - (frame.stageH/2 - halfH)) / (2*halfH), 0, 1);
-  return {leaf:candidates[0].leaf, grabV};
+  return Object.assign({grabV}, candidates[0]);
 }
 function settlePageDrag(){
   if (!pageDrag) return;
@@ -1085,20 +1827,28 @@ function settlePageDrag(){
   const old = pageDrag.samples.find(s => now - s.t <= 130) || pageDrag.samples[0];
   const vel = old && now > old.t ? (angle - old.angle) / ((now - old.t)/1000) : 0;
   const projected = angle + vel * 0.16;                    // rzut prędkością (flick)
-  const target = projected < -90 ? -180 : 0;
-  const startEndpoint = pageDrag.startAngle < -90 ? -180 : 0;
+  const mid = (pageDrag.lo + pageDrag.hi) / 2;
+  const target = projected < mid ? pageDrag.lo : pageDrag.hi;
+  const startEndpoint = Math.abs(pageDrag.startAngle - pageDrag.lo) < Math.abs(pageDrag.startAngle - pageDrag.hi)
+    ? pageDrag.lo : pageDrag.hi;
   const returning = target === startEndpoint;
   const to = {}; to[leaf.key] = target;
-  if (!returning){                                          // kanoniczny widok nowego stanu
-    if (leaf === leaves.A && target === 0){ to.orbitX = 10; to.orbitY = -22; }
-    else if (leaf === leaves.B && target === -180){ to.orbitX = 10; to.orbitY = 22; }
+  let bookTargetView = null;
+  if (isBook() && !returning){
+    bookTargetView = leaf.key === 'a' ? state.bookView + 1 : state.bookView - 1;
+    to.orbitX = 8;
+    to.orbitY = bookTargetView <= 0 ? -22 : bookTargetView >= bookViewCount()-1 ? 22 : 0;
+  } else if (!returning){                                   // kanoniczny widok nowego stanu
+    if (!isTri() && leaf === leaves.A && target === 0){ to.orbitX = 10; to.orbitY = -22; }
+    else if (!isTri() && leaf === leaves.B && target === -180){ to.orbitX = 10; to.orbitY = 22; }
+    else if (isTri() && leaf.key === 'cover' && target === 180){ to.orbitX = 10; to.orbitY = -22; }
     else { to.orbitX = 8; to.orbitY = 0; }
   }
   const dist = Math.abs(target - angle);
   pageDrag = null;
   tweenTo(to, clamp(0.32 + dist/180 * 0.75, 0.35, 1.05),
           returning ? 'spring' : 'out',
-          () => { leaf.grabV = 1; });
+          () => { leaf.grabV = 1; if (bookTargetView != null) setBookView(bookTargetView); });
 }
 stageEl.addEventListener('pointerdown', e => {
   if (e.button === 1){                                     // klik kółkiem = pomiar
@@ -1139,8 +1889,10 @@ stageEl.addEventListener('pointerdown', e => {
     const leaf = grab.leaf;
     leaf.grabV = grab.grabV;
     const startAngle = state[leaf.key];
-    leaf.dirSmooth = leaf.dirTarget = startAngle > -90 ? -1 : 1;
+    const midAngle = (grab.lo + grab.hi) / 2;
+    leaf.dirSmooth = leaf.dirTarget = startAngle > midAngle ? -1 : 1;
     pageDrag = {leaf, pointerId:e.pointerId, startX:e.clientX, startAngle,
+                sign:grab.sign, lo:grab.lo, hi:grab.hi,
                 samples:[{t:performance.now(), angle:startAngle}]};
     stageEl.style.cursor = 'grabbing';
   } else {
@@ -1167,8 +1919,9 @@ stageEl.addEventListener('pointermove', e => {
     pinchDist = d;
   } else if (dragMode === 'page' && pageDrag && e.pointerId === pageDrag.pointerId){
     const leaf = pageDrag.leaf;
-    const k = 180 / (panelWidthPx() * state.zoom * 1.05);   // przeciągnięcie o szerokość strony = pełny obrót
-    state[leaf.key] = clamp(pageDrag.startAngle + (e.clientX - pageDrag.startX) * k, -180, 0);
+    const k = 180 / (leaf.widthMm * baseScale * state.zoom * 1.05);   // przeciągnięcie o szerokość panelu = pełny obrót
+    state[leaf.key] = clamp(pageDrag.startAngle + pageDrag.sign * (e.clientX - pageDrag.startX) * k,
+                            pageDrag.lo, pageDrag.hi);
     const frame = productFrame();
     const halfH = frame.ph/2 * state.zoom * Math.cos(state.orbitX * Math.PI/180);
     const v = clamp((cursorPos.y - (frame.stageH/2 - halfH)) / (2*halfH), 0, 1);
@@ -1209,9 +1962,313 @@ stageEl.addEventListener('wheel', e => {
   state.zoom = clamp(state.zoom * (e.deltaY < 0 ? 1.07 : 0.935), .45, 1.9);
   render3D();
 }, {passive:false});
-window.addEventListener('resize', render3D);
+window.addEventListener('resize', () => { layoutStage(); render3D(); });
+rebuildLeaves();
+updateProductUI();
+applyPlaceholders();
 render3D();
 requestAnimationFrame(rafLoop);
+
+
+
+/* ---------------- widoki książkowe (broszura / katalog) ---------------- */
+function assignBookImages(){
+  if (!isBook()) return;
+  for (const leaf of activeLeaves){
+    for (const panel of [leaf.frontPanel, leaf.backPanel]){
+      if (panel == null) continue;
+      const url = cachedPageImage(panel);
+      if (url) setPanelImage(panel, url);
+      else setPlaceholder(panel, isCatalog() && String(panel).startsWith('cover') && !!state.catalogFiles.cover,
+                          isCatalog() && String(panel).startsWith('cover') && state.catalogFiles.cover &&
+                          state.catalogFiles.cover.pageCount < 2 ? 'Brak wnętrza okładki w pliku' : null);
+    }
+  }
+}
+function setBookView(view, doRender){
+  const v = clamp(Math.round(view), 0, bookViewCount()-1);
+  const key = [state.productId, v, interiorPages()].join('|');
+  state.bookView = v;
+  state.catalogFlat = false;
+  if (state._bookConfigKey !== key){
+    state._bookConfigKey = key;
+    state.a = 0; state.b = 0; state.cover = 0; state.flap = 0;
+    rebuildLeaves();
+    assignBookImages();
+    ensureBookPages(v);
+  }
+  updateBookNav();
+  if (doRender !== false) render3D();
+}
+function bookViewLabel(v){
+  const last = bookViewCount()-1;
+  if (v <= 0) return 'Zamknięta — okładka';
+  if (v >= last) return 'Tył okładki';
+  const cur = bookViewPages(v);
+  return 'Rozkładówka: ' + pageLabel(cur.left) + ' – ' + pageLabel(cur.right);
+}
+function updateBookNav(){
+  const nav = $('#bookNav');
+  nav.classList.toggle('on', isBook());
+  if (!isBook()) return;
+  const sel = $('#spreadSelect');
+  const key = [state.productId, interiorPages()].join('|');
+  if (sel.dataset.key !== key){
+    sel.dataset.key = key;
+    let html = '';
+    for (let v=0; v<bookViewCount(); v++)
+      html += '<option value="' + v + '">' + esc(bookViewLabel(v)) + '</option>';
+    if (isCatalog()) html += '<option value="flat">Okładka płasko (tył | grzbiet | przód)</option>';
+    sel.innerHTML = html;
+  }
+  sel.value = state.catalogFlat ? 'flat' : String(clamp(state.bookView,0,bookViewCount()-1));
+  $('#prevSpread').disabled = !state.catalogFlat && state.bookView <= 0;
+  $('#nextSpread').disabled = !state.catalogFlat && state.bookView >= bookViewCount()-1;
+}
+function turnBook(dir){
+  if (!isBook() || state.catalogFlat) return;
+  stopPlay(); state.tween = null;
+  activeLeaves.forEach(leaf => { leaf.grabV = 1; });
+  if (dir > 0 && state.bookView < bookViewCount()-1){
+    tweenTo({a:-180, orbitX:8, orbitY:0}, 1.25, 'smooth', () => setBookView(state.bookView+1));
+  } else if (dir < 0 && state.bookView > 0){
+    tweenTo({cover:180, orbitX:8, orbitY:0}, 1.25, 'smooth', () => setBookView(state.bookView-1));
+  }
+}
+$('#prevSpread').addEventListener('click', () => turnBook(-1));
+$('#nextSpread').addEventListener('click', () => turnBook(1));
+$('#spreadSelect').addEventListener('change', e => {
+  stopPlay(); state.tween = null;
+  if (e.target.value === 'flat'){
+    state.catalogFlat = true;
+    state.a = 0; state.cover = 0;
+    updateBookNav();
+    tweenTo({orbitX:8, orbitY:0, zoom:1}, 0.9, 'out');
+  } else {
+    state.catalogFlat = false;
+    setBookView(parseInt(e.target.value,10));
+    tweenTo({orbitX:8, orbitY: state.bookView >= bookViewCount()-1 ? 22 : state.bookView <= 0 ? -22 : 0}, 0.7, 'out');
+  }
+});
+
+/* ---------------- wybór produktu ---------------- */
+function updateProductUI(){
+  const P = product();
+  const N = panelCount();
+  $('#productSelect').value = state.productId;
+  $('#productTitle').textContent = P.label + ' — podgląd 3D i preflight PDF';
+  document.title = P.label + ' — podgląd 3D i preflight PDF';
+  // wybór liczby stron wnętrza (broszura / katalog)
+  const pcWrap = $('#pageCountWrap');
+  pcWrap.style.display = isBook() ? 'inline-flex' : 'none';
+  if (isBook()){
+    const sel = $('#pageCountSelect');
+    const range = isCatalog() ? [32,160] : [8,80];
+    const key = state.productId;
+    if (sel.dataset.key !== key){
+      sel.dataset.key = key;
+      let html = '';
+      for (let n=range[0]; n<=range[1]; n+=4) html += '<option value="' + n + '">' + n + '</option>';
+      sel.innerHTML = html;
+    }
+    sel.value = String(interiorPages());
+  }
+  if (isBook()){
+    $('#specChips').innerHTML = isCatalog()
+      ? '<span class="chip">Wnętrze <b>' + interiorPages() + ' stron A4</b></span>' +
+        '<span class="chip">Okładka płasko <b>' + dimTxt(sheetWidthMm(),297) + '</b></span>' +
+        '<span class="chip">Grzbiet szac. <b>' + fmt(spineEstimateMm()) + ' mm</b></span>' +
+        '<span class="chip">Big otwierający <b>6 mm od grzbietu</b></span>'
+      : '<span class="chip">Strona <b>210 × 297 mm</b> (A4)</span>' +
+        '<span class="chip">Wnętrze <b>' + interiorPages() + ' stron</b> + okładka 4</span>' +
+        '<span class="chip">Razem <b>' + totalPages() + ' stron</b></span>' +
+        '<span class="chip">Grzbiet szac. <b>' + fmt(spineEstimateMm()) + ' mm</b></span>';
+  } else {
+    $('#specChips').innerHTML =
+      '<span class="chip">Arkusz płasko <b>' + dimTxt(P.sheetW, P.sheetH) + '</b></span>' +
+      '<span class="chip">Po złożeniu <b>' + dimTxt(P.foldedW, P.panelH) + '</b></span>' +
+      '<span class="chip">Zewnętrzna <b>' + orderTxt(P.ext) + '</b></span>' +
+      '<span class="chip">Wewnętrzna <b>' + orderTxt(P.int) + '</b></span>' +
+      '<span class="chip">Układy pliku: <b>2 strony płaskie</b> albo <b>' + N + ' paneli</b></span>';
+  }
+  const colsWithMm = cols => cols.map(c => '<b>' + c.p + '</b> (' + fmtW(c.w) + ' mm)').join(' | ');
+  let note;
+  if (P.fold === 'book'){
+    note = '<b>Układ pliku:</b> jeden PDF, strony A4 <b>210 × 297 mm</b> w kolejności czytania <b>1–' + totalPages() + '</b>: ' +
+      '1 = okładka przód, 2 = okładka wewnątrz, strony 3–' + (totalPages()-2) + ' = wnętrze (' + interiorPages() +
+      ' stron), ' + (totalPages()-1) + ' = okładka wewnątrz (tył), ' + totalPages() + ' = okładka tył. ' +
+      'Przyjęta konwencja: „strony wnętrza” nie obejmują okładki, okładka ma 4 strony, razem wnętrze + 4. ' +
+      'Obsługujemy też rozkładówki A3 420 × 297 mm w kolejności czytania (każda rozkładówka = kolejne 2 strony). ' +
+      'Grubość papieru w symulacji: <b>' + fmt(PAPER_MM,2) + ' mm/kartkę</b>; szacunkowa grubość grzbietu ok. <b>' +
+      fmt(spineEstimateMm()) + ' mm</b> (' + Math.round(totalPages()/4) + ' złożonych kart włożonych w siebie) — ' +
+      'wybrzuszenie i wysunięcie krawędzi (creep) są w podglądzie lekko przeskalowane, żeby było je widać.';
+  } else if (isCatalog()){
+    note = '<b>Układ plików — dwa osobne PDF-y:</b> <b>Okładka</b>: rozkładówka płasko <b>tył | grzbiet | przód</b>, ' +
+      'wysokość 297 mm, szerokość 210 + grzbiet + 210 mm (1 strona zewnętrzna albo 2 strony: zewnętrzna + wewnętrzna). ' +
+      '<b>Wnętrze</b>: jeden PDF, <b>' + interiorPages() + ' stron A4</b> w kolejności czytania. ' +
+      'Szerokość grzbietu odczytamy z pliku okładki (szerokość − 420 mm) i porównamy z szacunkiem <b>' +
+      fmt(spineEstimateMm()) + ' mm</b> dla papieru ' + fmt(PAPER_MM,2) + ' mm/kartkę. ' +
+      'Big otwierający: linia bigowania ok. <b>6 mm od grzbietu</b> na okładce przedniej i tylnej — przy otwieraniu okładka zgina się na bigu, a pasek przy grzbiecie zostaje w płaszczyźnie bloku.';
+  } else if (!isTri()){
+    note = '<b>Układ pliku:</b> preferowane <b>2 strony płaskie ' + dimTxt(P.sheetW,P.sheetH) + '</b> — ' +
+      'strona 1 zewnętrzna (' + colsWithMm(P.ext) + '), strona 2 wewnętrzna (' + colsWithMm(P.int) + '). ' +
+      'Obsługujemy też <b>4 strony panelowe</b> ' + dimTxt(210,297) + ' w kolejności 1–4. ' +
+      'Jedna strona płaska pokaże środek jako pusty i zgłosi brak drugiej strony arkusza.';
+  } else if (P.fold === 'C'){
+    note = '<b>Układ pliku:</b> preferowane <b>2 strony płaskie ' + dimTxt(P.sheetW,P.sheetH) + '</b> — ' +
+      'strona 1 zewnętrzna od lewej: ' + colsWithMm(P.ext) + '; strona 2 wewnętrzna od lewej: ' + colsWithMm(P.int) + '. ' +
+      'Panel wsuwany (2 / 5) jest <b>węższy o 2 mm</b> od pozostałych — po złożeniu jego wolna krawędź ' +
+      'zatrzymuje się ok. 2 mm przed linią złożenia okładki, a krawędzie okładki i tyłu licują się. ' +
+      'Obsługujemy też <b>6 stron panelowych</b> w kolejności 1–6. Jedna strona płaska pokaże rewers jako pusty i zgłosi jego brak.';
+  } else {
+    note = '<b>Układ pliku:</b> preferowane <b>2 strony płaskie ' + dimTxt(P.sheetW,P.sheetH) + '</b> — ' +
+      'strona 1 zewnętrzna od lewej: ' + colsWithMm(P.ext) + '; strona 2 wewnętrzna od lewej: ' + colsWithMm(P.int) + '. ' +
+      'Składanie w Z (harmonijka): zawiasy pracują w przeciwne strony, wszystkie panele mają równą szerokość ' +
+      fmt0(P.foldedW) + ' mm, okładką jest panel 1, a tyłem panel 6. ' +
+      'Obsługujemy też <b>6 stron panelowych</b> w kolejności 1–6. Jedna strona płaska pokaże rewers jako pusty i zgłosi jego brak.';
+  }
+  $('#layoutNote').innerHTML = note;
+  // pola wgrywania: katalog ma osobno okładkę i wnętrze
+  $('#dropzone2').style.display = isCatalog() ? '' : 'none';
+  $('#dropLabel').style.display = isCatalog() ? '' : 'none';
+  $('#dropTitle').textContent = isCatalog()
+    ? 'Upuść PDF okładki tutaj albo kliknij, aby wybrać'
+    : 'Upuść PDF tutaj albo kliknij, aby wybrać';
+  $('#dropHint').innerHTML = isCatalog()
+    ? 'Rozkładówka okładki płasko: tył | grzbiet | przód, wysokość 297 mm.<br>1 strona (zewnętrzna) albo 2 strony (zewnętrzna + wewnętrzna).'
+    : P.fold === 'book'
+    ? totalPages() + ' stron A4 w kolejności czytania 1–' + totalPages() + ' (1 = okładka przód, ' + totalPages() +
+      ' = okładka tył)<br>albo ' + (totalPages()/2) + ' rozkładówek A3 w kolejności czytania.'
+    : '2 strony płaskie ' + dimTxt(P.sheetW,P.sheetH) + ' (zewnętrzna + wewnętrzna) albo ' +
+      (N === 4 ? '4 strony panelowe' : N + ' stron panelowych') + ' w kolejności 1–' + N +
+      '.<br>Jedna strona płaska też zadziała — rewers pokażemy jako pusty i zgłosimy jego brak.';
+  $('#dropHint2').innerHTML = interiorPages() + ' stron A4 w kolejności czytania 1–' + interiorPages() + '.';
+  $('#cropHint').textContent = isBook()
+    ? 'Gdy strona jest większa niż format netto (210 × 297 mm, rozkładówka 420 × 297 mm' +
+      (isCatalog() ? ', okładka płasko ' + dimTxt(sheetWidthMm(),297) : '') +
+      '), przycinamy symetrycznie ze środka. Podgląd pokazuje przycięte strony.'
+    : 'Gdy strona jest większa niż format netto arkusza ' + dimTxt(P.sheetW,P.sheetH) +
+      ' (albo panelu dla stron panelowych), przycinamy symetrycznie ze środka. Podgląd 3D pokazuje przycięte panele, dzielone po liniach składania produktu.';
+  $('#productFooter').textContent = isBook()
+    ? 'Produkt: ' + P.label[0].toLowerCase() + P.label.slice(1) + (isCatalog()
+        ? ', wnętrze ' + interiorPages() + ' stron A4, okładka płasko tył | grzbiet | przód, big otwierający 6 mm od grzbietu.'
+        : ', wnętrze ' + interiorPages() + ' stron + okładka 4 strony, razem ' + totalPages() +
+          ' stron; złożone karty włożone w siebie dają wybrzuszenie grzbietu i creep krawędzi.')
+    : 'Produkt: ' + P.label[0].toLowerCase() + P.label.slice(1) + ', arkusz ' + dimTxt(P.sheetW,P.sheetH) +
+      ' składany do ' + dimTxt(P.foldedW,P.panelH) + '. Rozkładówka zewnętrzna od lewej: ' + orderTxt(P.ext) +
+      '; wewnętrzna od lewej: ' + orderTxt(P.int) + '.';
+  const oldNote = $('#legendNote');
+  const noteText = oldNote ? oldNote.textContent : '— panele zastępcze, jeszcze bez pliku';
+  $('#panelLegend').innerHTML = (isBook()
+    ? (isCatalog()
+        ? '<span><b>Okładka</b> przód / wewnątrz / tył</span><span><b>1–' + interiorPages() + '</b> wnętrze</span>' +
+          '<span><b>Grzbiet</b> ok. ' + fmt(spineMm()) + ' mm</span>'
+        : '<span><b>1</b> okładka</span><span><b>2</b> okładka wewnątrz</span>' +
+          '<span><b>3–' + (totalPages()-2) + '</b> wnętrze</span><span><b>' + totalPages() + '</b> tył</span>')
+    : Object.keys(P.roles).map(n => '<span><b>' + n + '</b> ' + esc(P.roles[n]) + '</span>').join('')) +
+    '<span id="legendNote">' + esc(noteText) + '</span>';
+  const labels = isBook() ? {
+    closed: 'Zamknięta<br>(okładka)',
+    open: 'Otwarta<br>(wnętrze)',
+    back: 'Tył<br>(okładka)',
+    spread: isCatalog() ? 'Okładka płasko<br>(tył|grzbiet|przód)' : 'Środek<br>(rozkładówka)',
+  } : {
+    closed: 'Zamknięta<br>(okładka' + (isTri() ? ' 1' : '') + ')',
+    open: isTri() ? 'Otwarta<br>(wnętrze ' + P.int.map(c => c.p).join('–') + ')' : 'Otwarta<br>(środek 2–3)',
+    back: 'Tył<br>(' + (isTri() ? 'panel ' + P.backPanel : 'strona 4') + ')',
+    spread: 'Rozkładówka<br>zewnętrzna' + (isTri() ? ' ' + P.ext.map(c => c.p).join('–') : ''),
+  };
+  $$('.preset').forEach(b => { b.innerHTML = labels[b.dataset.preset]; });
+  updateBookNav();
+}
+
+function hasLoadedFile(){
+  return isCatalog()
+    ? !!(state.catalogFiles.cover || state.catalogFiles.interior)
+    : !!state.mainFile;
+}
+function applyPreview(){
+  if (isBook()){
+    state._bookConfigKey = null;
+    setBookView(clamp(state.bookView, 0, bookViewCount()-1), false);
+    assignBookImages();
+  } else if (state.mainFile && state.pageCanvases.length){
+    applyPanels();
+  } else {
+    applyPlaceholders();
+  }
+  const note = $('#legendNote');
+  if (note && isBook())
+    note.textContent = hasLoadedFile() ? '— strony z wgranego pliku (renderowane na bieżąco)'
+                                       : '— strony zastępcze, jeszcze bez pliku';
+  if (!hasLoadedFile())
+    $('#stageFile').textContent = isBook() ? 'strony zastępcze — wgraj PDF' : 'panele zastępcze — wgraj PDF';
+}
+async function refreshPreviewAndReport(msg){
+  if (!hasLoadedFile()){
+    applyPreview();
+    render3D();
+    return;
+  }
+  setBusy(true, state.fileName);
+  setProgress(msg);
+  try{
+    await nextFrame();   // kręciołek ma się pokazać, zanim ruszą obliczenia
+    if (isCatalog()){
+      state.analysis = {catalog:true, cover:state.catalogFiles.cover, interior:state.catalogFiles.interior,
+                        fileName:'okładka + wnętrze', pageCount:(state.catalogFiles.cover?state.catalogFiles.cover.pageCount:0) +
+                        (state.catalogFiles.interior?state.catalogFiles.interior.pageCount:0)};
+      const interior = state.catalogFiles.interior;
+      state.pageCanvases = interior ? interior.pageCanvases : [];
+      state.pdfDoc = interior ? interior.pdfDoc : null;
+      state.coverCanvases = state.catalogFiles.cover ? state.catalogFiles.cover.pageCanvases : [];
+    } else {
+      state.analysis = state.mainFile;
+      state.pageCanvases = state.mainFile.pageCanvases;
+      state.pdfDoc = state.mainFile.pdfDoc;
+      recomputeModeAndCrop();
+    }
+    state.pageImageCache = {};
+    applyPreview();
+    buildReport();
+    updateFileInfo();
+    render3D();
+  } finally {
+    setProgress('');
+    setBusy(false);
+  }
+}
+async function setProduct(id){
+  if (busy || !PRODUCTS[id] || id === state.productId){
+    $('#productSelect').value = state.productId;
+    return;
+  }
+  stopPlay(); state.tween = null; pageDrag = null; dragMode = null;
+  if (state.measureMode) setMeasureMode(false);
+  state.productId = id;
+  state.a = 0; state.b = 0;
+  state.cover = isTri() ? 180 : 0;
+  state.flap = isTri() ? (product().fold === 'Z' ? 180 : -180) : 0;
+  state.bookView = 0; state.catalogFlat = false; state._bookConfigKey = null;
+  state.orbitX = 10; state.orbitY = -22; state.zoom = 1;
+  state.pageImageCache = {};
+  rebuildLeaves();
+  updateProductUI();
+  await refreshPreviewAndReport('Przeliczam podgląd i raport dla produktu: ' + product().label + '…');
+}
+$('#productSelect').addEventListener('change', e => setProduct(e.target.value));
+$('#pageCountSelect').addEventListener('change', async e => {
+  if (busy || !isBook()) return;
+  stopPlay(); state.tween = null;
+  state.pageCounts[state.productId] = parseInt(e.target.value, 10);
+  state.bookView = clamp(state.bookView, 0, bookViewCount()-1);
+  state.catalogFlat = false; state._bookConfigKey = null;
+  state.a = 0; state.cover = 0;
+  state.pageImageCache = {};
+  rebuildLeaves();
+  updateProductUI();
+  await refreshPreviewAndReport('Przeliczam podgląd i raport dla ' + interiorPages() + ' stron wnętrza…');
+});
 
 /* ============================================================
    Parser surowego PDF (słowniki obiektów, strumienie treści,
@@ -1829,16 +2886,24 @@ function tacOverPct(tac, limit){
    Wczytanie pliku: render PDF.js + analiza surowego PDF
    ============================================================ */
 const dropzone = $('#dropzone'), fileInput = $('#fileInput');
+const dropzone2 = $('#dropzone2'), fileInput2 = $('#fileInput2');
 let busy = false;   // trwają przeliczenia po wgraniu pliku — kręciołek + blokada wgrywania
-dropzone.addEventListener('click', () => { if (!busy) fileInput.click(); });
-dropzone.addEventListener('keydown', e => { if (!busy && (e.key==='Enter' || e.key===' ')){ e.preventDefault(); fileInput.click(); } });
-['dragenter','dragover'].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); if (!busy) dropzone.classList.add('drag'); }));
-['dragleave','drop'].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.remove('drag'); }));
-dropzone.addEventListener('drop', e => {
-  const f = e.dataTransfer.files && e.dataTransfer.files[0];
-  if (f && !busy) handleFile(f);
-});
-fileInput.addEventListener('change', () => { if (fileInput.files[0] && !busy) handleFile(fileInput.files[0]); fileInput.value=''; });
+function setupDropzone(zone, input, slot){
+  zone.addEventListener('click', () => { if (!busy) input.click(); });
+  zone.addEventListener('keydown', e => { if (!busy && (e.key==='Enter' || e.key===' ')){ e.preventDefault(); input.click(); } });
+  ['dragenter','dragover'].forEach(ev => zone.addEventListener(ev, e => { e.preventDefault(); if (!busy) zone.classList.add('drag'); }));
+  ['dragleave','drop'].forEach(ev => zone.addEventListener(ev, e => { e.preventDefault(); zone.classList.remove('drag'); }));
+  zone.addEventListener('drop', e => {
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f && !busy) handleFile(f, slot);
+  });
+  input.addEventListener('change', () => {
+    if (input.files[0] && !busy) handleFile(input.files[0], slot);
+    input.value='';
+  });
+}
+setupDropzone(dropzone, fileInput, 'main');
+setupDropzone(dropzone2, fileInput2, 'interior');
 
 function setBusy(on, fileName){
   busy = on;
@@ -1847,10 +2912,13 @@ function setBusy(on, fileName){
   overlay.setAttribute('aria-hidden', String(!on));
   if (fileName != null) $('#busyFile').textContent = fileName;
   [stageEl, $('#uploadCard'), $('#reportCard')].forEach(el => el.setAttribute('aria-busy', String(on)));
-  dropzone.classList.toggle('busy', on);
-  dropzone.setAttribute('aria-disabled', String(on));
+  [dropzone, dropzone2].forEach(zone => {
+    zone.classList.toggle('busy', on);
+    zone.setAttribute('aria-disabled', String(on));
+  });
   fileInput.disabled = on;
-  ['#downloadReport','#tacSelect','#ppiInput','#cropToggle','#cropSlider']
+  fileInput2.disabled = on;
+  ['#downloadReport','#tacSelect','#ppiInput','#cropToggle','#cropSlider','#productSelect','#pageCountSelect']
     .forEach(sel => { const el = $(sel); if (el) el.disabled = on; });
 }
 function setProgress(msg){
@@ -1866,30 +2934,258 @@ function setError(msg){
 }
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 10)));
 
+/* klasyfikacja strony względem wybranego produktu; tolerancja obejmuje
+   znaczniki cięcia i spad wliczone w stronę (jak dotychczas ok. +40 mm) */
 function classifyPage(wMm, hMm){
-  if (wMm > hMm && wMm >= 395 && wMm <= 460 && hMm >= 275 && hMm <= 330) return 'A3';
-  if (hMm >= wMm && wMm >= 185 && wMm <= 240 && hMm >= 275 && hMm <= 330) return 'A4';
-  if (wMm > hMm && wMm >= 395 && wMm <= 460) return 'A3';
+  const P = product();
+  if (wMm > hMm && Math.abs(wMm - P.sheetW) <= 42 && Math.abs(hMm - P.sheetH) <= 36) return 'sheet';
+  if (hMm >= wMm && Math.abs(wMm - maxPanelW()) <= 36 && Math.abs(hMm - P.panelH) <= 36) return 'panel';
   return 'other';
 }
+function determineMode(pdfPages){
+  const kinds = pdfPages.map(pg => pg.kind);
+  if (product().fold === 'book'){
+    if (pdfPages.length === totalPages() && kinds.every(k => k === 'panel')) return 'panels';
+    if (pdfPages.length === totalPages()/2 && kinds.every(k => k === 'sheet')) return 'spreads';
+    return 'other';
+  }
+  if (pdfPages.length === 2 && kinds.every(k => k === 'sheet')) return 'sheet2';
+  if (pdfPages.length === 1 && kinds[0] === 'sheet') return 'sheet1';
+  if (pdfPages.length === panelCount() && kinds.every(k => k === 'panel')) return 'panels';
+  return 'other';
+}
+/* tryb układu + automatyczne przycięcie znaczników/spadu dla bieżącego
+   produktu; wołane po wgraniu pliku i po zmianie produktu */
+function recomputeModeAndCrop(){
+  if (isCatalog()) return;
+  const P = product();
+  const pdfPages = state.analysis ? state.analysis.pdfPages : [];
+  pdfPages.forEach(pg => { pg.kind = classifyPage(pg.wMm, pg.hMm); });
+  state.pageCanvases.forEach((entry, i) => {
+    if (pdfPages[i]) entry.kind = pdfPages[i].kind;
+  });
+  state.mode = determineMode(pdfPages);
+  if (state.analysis) state.analysis.mode = state.mode;
+  const first = pdfPages[0];
+  let autoCrop = 0;
+  if (first && first.kind === 'sheet')
+    autoCrop = Math.max(0, ((first.wMm-P.sheetW)/2 + (first.hMm-P.sheetH)/2) / 2);
+  else if (first && first.kind === 'panel')
+    autoCrop = Math.max(0, ((first.wMm-(isBook()?210:P.widths[1]))/2 + (first.hMm-P.panelH)/2) / 2);
+  autoCrop = Math.round(clamp(autoCrop, 0, 15) * 10) / 10;
+  state.cropMm = autoCrop;
+  state.cropOn = autoCrop >= 0.8;
+  $('#cropToggle').checked = state.cropOn;
+  $('#cropSlider').value = state.cropMm;
+  $('#cropVal').textContent = fmt(state.cropMm) + ' mm';
+}
+function updateFileInfo(){
+  if (isCatalog()){
+    const cover = state.catalogFiles.cover, interior = state.catalogFiles.interior;
+    const line = (el, result, label) => {
+      if (!result){ el.style.display = 'none'; el.innerHTML = ''; return; }
+      el.style.display = 'block';
+      el.innerHTML = '<b>' + label + ':</b> <b>' + esc(result.fileName) + '</b> · ' +
+        fmt(result.fileSize/1048576, 2) + ' MB · ' + result.pageCount +
+        (result.pageCount===1 ? ' strona' : ' strony/stron') + ' · PDF ' + esc(result.version || '?');
+    };
+    line($('#fileInfo'), cover, 'Okładka');
+    line($('#fileInfo2'), interior, 'Wnętrze');
+    $('#stageFile').textContent = cover && interior ? cover.fileName + ' + ' + interior.fileName
+      : cover ? cover.fileName : interior ? interior.fileName : 'strony zastępcze — wgraj PDF-y';
+    return;
+  }
+  const A = state.analysis;
+  if (!A) return;
+  $('#fileInfo').style.display = 'block';
+  $('#fileInfo').innerHTML = '<b>' + esc(A.fileName) + '</b> · ' + fmt(A.fileSize/1048576, 2) + ' MB · ' +
+    A.pageCount + (A.pageCount===1 ? ' strona' : ' strony/stron') + ' · PDF ' + esc(A.version || '?') +
+    '<br>Produkt: ' + esc(product().label) + '<br>Układ: ' + esc(modeLabel(state.mode));
+  $('#fileInfo2').style.display = 'none';
+  $('#stageFile').textContent = A.fileName;
+}
 
-async function handleFile(file){
+/* --- leniwy render stron książkowych i wycinki okładki katalogu --- */
+function canvasSliceUrl(entry, xMm, widthMm, totalMm){
+  if (!entry) return null;
+  const r = cropRect(entry.canvas, entry.wMm, entry.hMm);
+  const sx = r.x + r.w * xMm/totalMm, sw = r.w * widthMm/totalMm;
+  const out = document.createElement('canvas');
+  out.width = Math.max(2, Math.round(sw)); out.height = Math.max(2, Math.round(r.h));
+  out.getContext('2d').drawImage(entry.canvas, sx, r.y, sw, r.h, 0, 0, out.width, out.height);
+  return out.toDataURL('image/jpeg', 0.92);
+}
+function coverEntry(pageIdx){
+  const cover = state.catalogFiles.cover;
+  return cover ? cover.pageCanvases[pageIdx] : null;
+}
+function coverSliceUrl(kind){
+  if (!isCatalog()) return null;
+  const sp = spineMm(), flatW = 420 + sp;
+  const ext = coverEntry(0), int = coverEntry(1);
+  switch(kind){
+    case 'spine': return canvasSliceUrl(ext, 210, sp, flatW);
+    case 'frontStrip': return canvasSliceUrl(ext, 210+sp, 6, flatW);
+    case 'backStrip': return canvasSliceUrl(ext, 204, 6, flatW);
+    case 'coverFront': return canvasSliceUrl(ext, 216+sp, 204, flatW);
+    case 'coverBack': return canvasSliceUrl(ext, 0, 204, flatW);
+    case 'coverInsideFront': return canvasSliceUrl(int, 0, 204, flatW);
+    case 'coverInsideBack': return canvasSliceUrl(int, 216+sp, 204, flatW);
+  }
+  return null;
+}
+function coverFlatUrl(){
+  const ext = coverEntry(0);
+  if (ext) return canvasSliceUrl(ext, 0, sheetWidthMm(), sheetWidthMm());
+  const key = 'flat|' + fmt(spineMm(),1);
+  if (state.placeholderCache[key]) return state.placeholderCache[key];
+  const sp = spineMm(), flatW = 420+sp, S = 4.4;   // px/mm — zapas na zoom i DPR
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(flatW*S); cv.height = Math.round(297*S);
+  const x = cv.getContext('2d');
+  const panels = [{x:0,w:210,label:'Tył',num:interiorPages()+4},
+                  {x:210,w:sp,label:'Grzbiet',num:''},
+                  {x:210+sp,w:210,label:'Okładka',num:1}];
+  for (const pn of panels){
+    x.fillStyle = '#fbfbfa'; x.fillRect(pn.x*S,0,pn.w*S,cv.height);
+    x.strokeStyle = '#d8d8d2'; x.strokeRect(pn.x*S,0,pn.w*S,cv.height);
+    x.textAlign = 'center'; x.fillStyle = '#c9c9c2';
+    x.font = '800 300px Archivo, Arial, sans-serif';
+    if (pn.num) x.fillText(String(pn.num), (pn.x+pn.w/2)*S, cv.height*0.53);
+    x.fillStyle = '#55585e'; x.font = '700 68px Archivo, Arial, sans-serif';
+    if (pn.w > 30) x.fillText(pn.label, (pn.x+pn.w/2)*S, cv.height*0.64);
+  }
+  const url = cv.toDataURL('image/png');
+  state.placeholderCache[key] = url;
+  return url;
+}
+function cachedPageImage(id){
+  if (id == null) return null;
+  if (state.pageImageCache[id]) return state.pageImageCache[id];
+  let url = null;
+  if (isCatalog()){
+    if (String(id).startsWith('cover')) url = coverSliceUrl(id);
+    else {
+      const n = parseInt(String(id).replace('int',''), 10);
+      const interior = state.catalogFiles.interior;
+      const entry = interior ? interior.pageCanvases[n-1] : null;
+      if (entry) url = canvasSliceUrl(entry, 0, 210, 210);
+    }
+  } else if (product().fold === 'book' && typeof id === 'number'){
+    const main = state.mainFile;
+    if (main){
+      if (main.mode === 'spreads'){
+        const entry = main.pageCanvases[Math.floor((id-1)/2)];
+        if (entry) url = canvasSliceUrl(entry, (id-1)%2 ? 210 : 0, 210, 420);
+      } else {
+        const entry = main.pageCanvases[id-1];
+        if (entry) url = canvasSliceUrl(entry, 0, 210, 210);
+      }
+    }
+  }
+  if (url) state.pageImageCache[id] = url;
+  return url;
+}
+/* szerokość renderu strony PDF: tekstura ma mieć co najmniej ok. 2× rozdzielczość
+   wyświetlania (skala sceny × maksymalny zoom × devicePixelRatio), inaczej
+   krawędzie i drobny tekst ząbkują podczas otwierania i przy powiększeniu */
+function renderTargetW(wMm, hMm){
+  const dpr = clamp(window.devicePixelRatio || 1, 1, 2);
+  const pxPerMm = baseScale * 1.7 * dpr;
+  return wMm > hMm ? clamp(Math.round(wMm * Math.max(pxPerMm, 5.5)), 1900, 3600)
+                   : clamp(Math.round(wMm * Math.max(pxPerMm, 7)), 1100, 1800);
+}
+async function renderSourcePage(result, pageIdx){
+  if (!result || !result.pdfDoc || pageIdx < 0 || pageIdx >= result.pageCount) return false;
+  if (result.pageCanvases[pageIdx]) return false;
+  const page = await result.pdfDoc.getPage(pageIdx+1);
+  const vp1 = page.getViewport({scale:1});
+  const wMm = vp1.width*MM, hMm = vp1.height*MM;
+  const targetW = renderTargetW(wMm, hMm);
+  const vp = page.getViewport({scale: targetW/vp1.width});
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
+  await page.render({canvasContext: canvas.getContext('2d'), viewport: vp}).promise;
+  result.pageCanvases[pageIdx] = {canvas, wMm, hMm, kind: classifyPage(wMm,hMm)};
+  return true;
+}
+/* renderuje tylko strony potrzebne do bieżącej i sąsiednich rozkładówek */
+async function ensureBookPages(view){
+  if (!isBook() || !hasLoadedFile()) return;
+  const token = (state._ensureToken = (state._ensureToken || 0) + 1);
+  const ids = new Set();
+  [view-1, view, view+1].forEach(v => {
+    if (v < 0 || v >= bookViewCount()) return;
+    const pg = bookViewPages(v);
+    if (pg.left != null) ids.add(pg.left);
+    if (pg.right != null) ids.add(pg.right);
+  });
+  let rendered = false;
+  try{
+    for (const id of ids){
+      if (cachedPageImage(id)) continue;
+      if (isCatalog()){
+        if (String(id).startsWith('cover'))
+          rendered = await renderSourcePage(state.catalogFiles.cover, id.startsWith('coverInside') ? 1 : 0) || rendered;
+        else
+          rendered = await renderSourcePage(state.catalogFiles.interior,
+            parseInt(String(id).replace('int',''),10)-1) || rendered;
+      } else if (typeof id === 'number' && state.mainFile){
+        const pageIdx = state.mainFile.mode === 'spreads' ? Math.floor((id-1)/2) : id-1;
+        rendered = await renderSourcePage(state.mainFile, pageIdx) || rendered;
+      }
+      if (token !== state._ensureToken) return;
+    }
+  }catch(e){ /* brak renderu = strona zastępcza */ }
+  if (rendered && token === state._ensureToken){
+    state.pageImageCache = {};
+    assignBookImages();
+    render3D();
+  }
+}
+
+/* biblioteki z CDN dociągane na żądanie (pierwsze wgranie pliku) */
+let libsPromise = null;
+function loadScript(src){
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = resolve;
+    s.onerror = () => reject(new Error('nie udało się wczytać ' + src));
+    document.head.appendChild(s);
+  });
+}
+function ensureLibs(){
+  if (!libsPromise){
+    libsPromise = Promise.all([
+      loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js'),
+      loadScript('https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js'),
+    ]).catch(err => { libsPromise = null; throw err; });
+  }
+  return libsPromise;
+}
+
+async function handleFile(file, slot){
   if (busy) return;
+  if (isCatalog() && slot === 'main') slot = 'cover';
+  if (!isCatalog()) slot = 'main';
+  const slotLabel = slot === 'cover' ? 'okładkę' : slot === 'interior' ? 'wnętrze' : 'plik';
   setError('');
   if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf'){
     setError('To nie wygląda na plik PDF. Wybierz plik z rozszerzeniem .pdf.');
     return;
   }
-  if (typeof pdfjsLib === 'undefined'){
-    setError('Nie udało się wczytać biblioteki PDF.js z CDN — sprawdź połączenie z internetem i odśwież stronę.');
-    return;
-  }
-  pdfjsLib.GlobalWorkerOptions.workerSrc =
-    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   setBusy(true, file.name);
-  setProgress('Wczytuję plik…');
+  setProgress('Wczytuję ' + slotLabel + '…');
   try{
     await nextFrame();   // kręciołek ma się pokazać, zanim ruszą obliczenia
+    try{
+      await ensureLibs();
+    }catch(e){
+      setError('Nie udało się wczytać biblioteki PDF.js z CDN — sprawdź połączenie z internetem i spróbuj ponownie.');
+      return;
+    }
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     const buf = await file.arrayBuffer();
     const bytes = new Uint8Array(buf);
     state.fileName = file.name;
@@ -1897,7 +3193,8 @@ async function handleFile(file){
     setProgress('Renderuję strony…');
     const pdf = await pdfjsLib.getDocument({data: bytes.slice()}).promise;
     const pageCount = pdf.numPages;
-    state.pageCanvases = [];
+    const pageCanvases = [];
+    state.pageImageCache = {};
     const pdfPages = [];
     for (let i=1;i<=pageCount;i++){
       setProgress('Renderuję stronę ' + i + ' z ' + pageCount + '…');
@@ -1915,38 +3212,28 @@ async function handleFile(file){
         }
       }catch(e){ /* warstwa tekstowa niedostępna */ }
       pdfPages.push({wMm, hMm, kind, rotation: page.rotate || 0, textChars, textMinPt});
-      if (i <= 4){
-        const targetW = kind === 'A3' ? 1680 : 1150;
+      const renderLimit = slot === 'cover' ? 2 : 6;
+      if (i <= renderLimit){
+        const targetW = renderTargetW(wMm, hMm);
         const scale = targetW / vp1.width;
         const vp = page.getViewport({scale});
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
         await page.render({canvasContext: canvas.getContext('2d'), viewport: vp}).promise;
-        state.pageCanvases.push({canvas, wMm, hMm, kind});
+        pageCanvases[i-1] = {canvas, wMm, hMm, kind};
       }
     }
 
-    // tryb układu
-    const kinds = pdfPages.map(p => p.kind);
-    if (pageCount === 2 && kinds.every(k => k==='A3')) state.mode = 'a3x2';
-    else if (pageCount === 1 && kinds[0] === 'A3') state.mode = 'a3x1';
-    else if (pageCount === 4 && kinds.every(k => k==='A4')) state.mode = 'a4x4';
-    else state.mode = 'other';
-
-    // automatyczne przycięcie znaczników/spadu
-    const first = pdfPages[0];
-    let autoCrop = 0;
-    if (first.kind === 'A3') autoCrop = Math.max(0, ((first.wMm-420)/2 + (first.hMm-297)/2) / 2);
-    else if (first.kind === 'A4') autoCrop = Math.max(0, ((first.wMm-210)/2 + (first.hMm-297)/2) / 2);
-    autoCrop = Math.round(clamp(autoCrop, 0, 15) * 10) / 10;
-    state.cropMm = autoCrop;
-    state.cropOn = autoCrop >= 0.8;
-    $('#cropToggle').checked = state.cropOn;
-    $('#cropSlider').value = state.cropMm;
-    $('#cropVal').textContent = fmt(state.cropMm) + ' mm';
-    setProgress('Przygotowuję panele podglądu 3D…');
+    // tryb układu i automatyczne przycięcie znaczników/spadu
+    if (!isCatalog()){
+      state.pageCanvases = pageCanvases;
+      state.pdfDoc = pdf;
+      state.analysis = {pdfPages};
+      recomputeModeAndCrop();
+      state.analysis = null;
+    }
+    setProgress('Przygotowuję podgląd 3D…');
     await nextFrame();
-    applyPanels();
 
     setProgress('Sprawdzam obrazy, fonty i kolory…');
     await nextFrame();
@@ -1956,7 +3243,9 @@ async function handleFile(file){
     const images = collectImages(raw);
     const fonts = collectFonts(raw);
     const collector = {placements:[], textEvents:[], invisibleTextChars:0, unreadableStreams:0};
-    for (let i=0;i<Math.min(rawPages.length, 12);i++)
+    const interpretLimit = isBook() ? 32 : 12;
+    const interpretedPages = Math.min(rawPages.length, interpretLimit);
+    for (let i=0;i<interpretedPages;i++)
       await interpretContent(raw, rawPages[i], i, collector, 0);
 
     // efektywne ppi z umieszczeń
@@ -1981,8 +3270,14 @@ async function handleFile(file){
 
     setProgress('Liczę TAC (sumę farb)…');
     await nextFrame();
+    const tacLimitCount = 32;
     for (let i=0;i<images.length;i++){
-      if (images.length > 1) setProgress('Liczę TAC — obraz ' + (i+1) + ' z ' + images.length + '…');
+      if (i >= tacLimitCount){
+        if (images[i].cs.kind === 'cmyk' && !images[i].tacNote)
+          images[i].tacNote = 'pominięto przy dużej liczbie obrazów w pliku — TAC nie zmierzono';
+        continue;
+      }
+      if (images.length > 1) setProgress('Liczę TAC — obraz ' + (i+1) + ' z ' + Math.min(images.length,tacLimitCount) + '…');
       await measureImageTac(raw, images[i]);
     }
 
@@ -1996,30 +3291,49 @@ async function handleFile(file){
       pdfx: (allDicts.match(/\/GTS_PDFXVersion\s*\(([^)]*)\)/)||[])[1] || null,
     };
 
-    state.analysis = {
+    const result = {
       fileName: file.name, fileSize: file.size,
       version: raw.version, encrypted: raw.encrypted,
       pageCount, pdfPages, rawPages, images, fonts,
       textEvents: collector.textEvents,
       invisibleTextChars: collector.invisibleTextChars,
       unreadableStreams: collector.unreadableStreams,
-      flags, mode: state.mode,
+      interpretedPages,
+      flags, mode: isCatalog() ? null : state.mode,
+      slot, pdfDoc: pdf, pageCanvases,
     };
-
-    $('#fileInfo').style.display = 'block';
-    $('#fileInfo').innerHTML = '<b>' + esc(file.name) + '</b> · ' + fmt(file.size/1048576, 2) + ' MB · ' +
-      pageCount + (pageCount===1 ? ' strona' : ' strony/stron') + ' · PDF ' + esc(raw.version || '?') +
-      '<br>Układ: ' + esc(modeLabel(state.mode));
-    $('#stageFile').textContent = file.name;
+    if (isCatalog()){
+      state.catalogFiles[slot] = result;
+      state.analysis = {catalog:true, cover:state.catalogFiles.cover, interior:state.catalogFiles.interior,
+                        fileName:'okładka + wnętrze',
+                        pageCount:(state.catalogFiles.cover?state.catalogFiles.cover.pageCount:0) +
+                                  (state.catalogFiles.interior?state.catalogFiles.interior.pageCount:0)};
+      const interior = state.catalogFiles.interior;
+      state.pageCanvases = interior ? interior.pageCanvases : [];
+      state.pdfDoc = interior ? interior.pdfDoc : null;
+      state.coverCanvases = state.catalogFiles.cover ? state.catalogFiles.cover.pageCanvases : [];
+      updateProductUI();
+    } else {
+      state.mainFile = result;
+      state.analysis = result;
+      state.pageCanvases = pageCanvases;
+      state.pdfDoc = pdf;
+    }
+    state.pageImageCache = {};
+    applyPreview();
+    updateFileInfo();
     setProgress('Buduję raport…');
     await nextFrame();
     buildReport();
     if (state.measureMode){
-      const target = {a:0, b:0, orbitX:0, orbitY:0, zoom:fitZoom(210)};
+      const target = Object.assign({}, presetsForProduct().closed,
+        {orbitX:0, orbitY:0, zoom:fitZoom(product().foldedW)});
       straightenTarget = target;
       tweenTo(target, 1.0, 'out', () => { straightenTarget = null; });
-    } else tweenTo(PRESETS.closed, 1.0);
-    $$('.preset').forEach(b => b.classList.toggle('active', b.dataset.preset==='closed'));
+    } else if (!isBook()) tweenTo(presetsForProduct().closed, 1.0);
+    else render3D();
+    $$('.preset').forEach(b => b.classList.toggle('active',
+      b.dataset.preset === (isBook() ? (stableState() || 'closed') : 'closed')));
   }catch(err){
     console.error(err);
     setError('Nie udało się otworzyć tego PDF-a (' + (err && err.message ? err.message : err) +
@@ -2030,15 +3344,25 @@ async function handleFile(file){
   }
 }
 function modeLabel(mode){
+  const P = product(), N = panelCount();
+  if (P.fold === 'book') return {
+    panels: totalPages() + ' stron A4 w kolejności czytania 1–' + totalPages() + ' (poprawny układ)',
+    spreads: (totalPages()/2) + ' rozkładówek A3 w kolejności czytania (poprawny układ)',
+    other: 'układ nietypowy dla broszury — oczekiwano ' + totalPages() + ' stron A4 albo ' +
+           (totalPages()/2) + ' rozkładówek A3; szczegóły w raporcie',
+  }[mode] || '—';
   return {
-    a3x2:'2 strony A3 — rozkładówka zewnętrzna + wewnętrzna (poprawny układ)',
-    a3x1:'1 strona A3 — tylko rozkładówka zewnętrzna, brak drugiej strony arkusza',
-    a4x4:'4 strony A4 w kolejności 1–4 (poprawny układ)',
-    other:'układ nietypowy dla tej ulotki — szczegóły w raporcie',
+    sheet2:'2 strony płaskie ' + dimTxt(P.sheetW,P.sheetH) + ' — zewnętrzna (' + orderTxt(P.ext) +
+      ') + wewnętrzna (' + orderTxt(P.int) + ') (poprawny układ)',
+    sheet1:'1 strona płaska ' + dimTxt(P.sheetW,P.sheetH) + ' — tylko rozkładówka zewnętrzna, brak rewersu',
+    panels:N + ' stron panelowych w kolejności 1–' + N + ' (poprawny układ)',
+    other:'układ nietypowy dla produktu „' + P.label + '” — szczegóły w raporcie',
   }[mode] || '—';
 }
 
-/* --- mapowanie stron na panele 1–4 z przycięciem --- */
+/* --- mapowanie stron na panele z przycięciem ---
+   Strona płaska jest dzielona po liniach składania wynikających
+   z szerokości paneli produktu (w C panel wsuwany węższy o 2 mm). */
 function cropRect(canvas, wMm, hMm){
   const m = state.cropOn ? state.cropMm : 0;
   const pxPerMmX = canvas.width / wMm, pxPerMmY = canvas.height / hMm;
@@ -2046,51 +3370,51 @@ function cropRect(canvas, wMm, hMm){
   const y = clamp(m * pxPerMmY, 0, canvas.height*0.3);
   return {x, y, w: canvas.width - 2*x, h: canvas.height - 2*y};
 }
-function panelDataUrl(pageIdx, half){   // half: 'left'|'right'|'full'
+function panelDataUrl(pageIdx, xFrac, wFrac){
   const entry = state.pageCanvases[pageIdx];
   if (!entry) return null;
   const r = cropRect(entry.canvas, entry.wMm, entry.hMm);
-  let sx = r.x, sw = r.w;
-  if (half === 'left') sw = r.w/2;
-  if (half === 'right'){ sx = r.x + r.w/2; sw = r.w/2; }
+  const sx = r.x + r.w * (xFrac || 0), sw = r.w * (wFrac == null ? 1 : wFrac);
   const out = document.createElement('canvas');
-  out.width = Math.round(sw); out.height = Math.round(r.h);
+  out.width = Math.max(2, Math.round(sw)); out.height = Math.max(2, Math.round(r.h));
   out.getContext('2d').drawImage(entry.canvas, sx, r.y, sw, r.h, 0, 0, out.width, out.height);
-  return out.toDataURL('image/jpeg', 0.87);
+  return out.toDataURL('image/jpeg', 0.92);
 }
 function applyPanels(){
   if (!state.pageCanvases.length) return;
+  const P = product(), N = panelCount();
   const put = (panel, url, missingNote) => {
     if (url) setPanelImage(panel, url);
     else setPlaceholder(panel, true, missingNote);
   };
-  if (state.mode === 'a3x2' || state.mode === 'a3x1'){
-    put(4, panelDataUrl(0,'left'));
-    put(1, panelDataUrl(0,'right'));
-    if (state.mode === 'a3x2'){
-      put(2, panelDataUrl(1,'left'));
-      put(3, panelDataUrl(1,'right'));
-    } else {
-      put(2, null, 'Brak rozkładówki wewnętrznej');
-      put(3, null, 'Brak rozkładówki wewnętrznej');
+  const putSpread = (pageIdx, cols, missingNote) => {
+    let xMm = 0;
+    for (const col of cols){
+      put(col.p, panelDataUrl(pageIdx, xMm / P.sheetW, col.w / P.sheetW), missingNote);
+      xMm += col.w;
     }
-  } else if (state.mode === 'a4x4'){
-    [1,2,3,4].forEach((p,i) => put(p, panelDataUrl(i,'full')));
+  };
+  if (state.mode === 'sheet2' || state.mode === 'sheet1'){
+    putSpread(0, P.ext);
+    if (state.mode === 'sheet2') putSpread(1, P.int);
+    else P.int.forEach(col => put(col.p, null, 'Brak rozkładówki wewnętrznej'));
+  } else if (state.mode === 'panels'){
+    for (let p=1;p<=N;p++) put(p, panelDataUrl(p-1, 0, 1), 'Brak strony ' + p);
   } else {
     // najlepiej jak się da: szeroka pierwsza strona = rozkładówka, inaczej strony po kolei
     const first = state.pageCanvases[0];
     if (first && first.wMm > first.hMm * 1.15){
-      put(4, panelDataUrl(0,'left')); put(1, panelDataUrl(0,'right'));
+      putSpread(0, P.ext);
       const second = state.pageCanvases[1];
-      if (second && second.wMm > second.hMm * 1.15){
-        put(2, panelDataUrl(1,'left')); put(3, panelDataUrl(1,'right'));
-      } else { put(2,null,'Brak strony wewnętrznej'); put(3,null,'Brak strony wewnętrznej'); }
+      if (second && second.wMm > second.hMm * 1.15) putSpread(1, P.int);
+      else P.int.forEach(col => put(col.p, null, 'Brak strony wewnętrznej'));
     } else {
-      [1,2,3,4].forEach((p,i) => put(p, panelDataUrl(i,'full'), 'Brak strony ' + p));
+      for (let p=1;p<=N;p++) put(p, panelDataUrl(p-1, 0, 1), 'Brak strony ' + p);
     }
   }
-  $('#legendNote').textContent = state.mode === 'a3x1'
-    ? '— środek pusty: w pliku jest tylko rozkładówka zewnętrzna'
+  const note = $('#legendNote');
+  if (note) note.textContent = state.mode === 'sheet1'
+    ? '— rewers pusty: w pliku jest tylko rozkładówka zewnętrzna'
     : '— panele z wgranego pliku' + (state.cropOn && state.cropMm > 0 ? ' (przycięte o ' + fmt(state.cropMm) + ' mm)' : '');
   render3D();
 }
@@ -2102,7 +3426,11 @@ function cropChanged(){
   state.cropMm = parseFloat($('#cropSlider').value);
   $('#cropVal').textContent = fmt(state.cropMm) + ' mm';
   clearTimeout(cropTimer);
-  cropTimer = setTimeout(applyPanels, 120);
+  cropTimer = setTimeout(() => {
+    state.pageImageCache = {};
+    if (isBook()){ assignBookImages(); render3D(); }
+    else applyPanels();
+  }, 120);
 }
 $('#cropToggle').addEventListener('change', cropChanged);
 $('#cropSlider').addEventListener('input', () => {
@@ -2115,52 +3443,94 @@ $('#ppiInput').addEventListener('change', () => { if (state.analysis) buildRepor
 /* ============================================================
    Raport preflightu
    ============================================================ */
-function buildReport(){
-  const A = state.analysis;
-  if (!A) return;
+function leafletLayoutItems(A, add){
+/* ---------- 1. format i strony ---------- */
+const G1 = 'Format i strony';
+const P = product(), N = panelCount();
+if (A.mode === 'sheet2')
+  add('ok', G1, 'Układ poprawny: 2 strony płaskie ' + dimTxt(P.sheetW,P.sheetH),
+    'Strona 1 = rozkładówka zewnętrzna (' + orderTxt(P.ext) + '), strona 2 = wewnętrzna (' + orderTxt(P.int) + ').');
+else if (A.mode === 'panels')
+  add('ok', G1, 'Układ poprawny: ' + N + ' stron panelowych',
+    'Kolejność 1–' + N + ' wg numeracji paneli produktu „' + P.label + '”. Arkusz złoży drukarnia z tych stron.');
+else if (A.mode === 'sheet1')
+  add('err', G1, 'Brak rozkładówki wewnętrznej / drugiej strony arkusza',
+    'Plik ma tylko <span class="mono">1 stronę płaską ' + dimTxt(P.sheetW,P.sheetH) + '</span> (rozkładówka zewnętrzna: ' +
+    orderTxt(P.ext) + '). Rewers (' + orderTxt(P.int) + ') jest pusty — do druku dwustronnego potrzebna jest druga strona płaska albo układ ' +
+    N + ' paneli.');
+else
+  add('err', G1, 'Liczba stron / format niezgodne z produktem',
+    'Dla produktu „' + esc(P.label) + '” oczekiwano <span class="mono">2 stron płaskich ' + dimTxt(P.sheetW,P.sheetH) +
+    '</span> albo <span class="mono">' + N + ' stron panelowych</span>, plik ma <span class="mono">' +
+    A.pageCount + ' str.</span> Podgląd pokazuje strony najlepiej, jak się da, ale taki plik nie odpowiada wybranemu produktowi.');
+
+if (P.fold === 'C'){
+  const flapW = P.ext[0].w, otherW = P.ext[1].w;
+  if (A.mode === 'panels' && A.pdfPages.length >= 2){
+    const diff = A.pdfPages[0].wMm - A.pdfPages[1].wMm;
+    if (diff >= 1.5)
+      add('ok', G1, 'Panel wsuwany węższy o ' + fmt(diff) + ' mm',
+        'Panel 1 ma <span class="mono">' + fmt(A.pdfPages[0].wMm) + ' mm</span>, panel wsuwany 2 ma <span class="mono">' +
+        fmt(A.pdfPages[1].wMm) + ' mm</span> (oczekiwane ' + fmtW(otherW) + ' i ' + fmtW(flapW) + ' mm; po złożeniu ' +
+        'wolna krawędź panelu wsuwanego zatrzymuje się ok. 2 mm przed linią złożenia okładki).');
+    else
+      add('warn', G1, 'Panel wsuwany nie jest węższy o 2 mm',
+        'Panel 1: <span class="mono">' + fmt(A.pdfPages[0].wMm) + ' mm</span>, panel wsuwany 2: <span class="mono">' +
+        fmt(A.pdfPages[1].wMm) + ' mm</span>, różnica tylko <span class="mono">' + fmt(diff) + ' mm</span>. ' +
+        'Przy składaniu w C panel wsuwany powinien mieć ' + fmtW(flapW) + ' mm wobec ' + fmtW(otherW) +
+        ' mm pozostałych (luz ok. 2 mm przy przeciwległym złożeniu), inaczej ulotka może się nie domykać.');
+  } else {
+    add('info', G1, 'Panel wsuwany węższy o 2 mm (' + fmtW(flapW) + ' mm wobec ' + fmtW(otherW) + ' mm)',
+      'Podgląd dzieli stronę płaską po liniach składania ' + P.ext.map(c => fmtW(c.w)).join(' + ') +
+      ' mm (zewnętrzna) i ' + P.int.map(c => fmtW(c.w)).join(' + ') + ' mm (wewnętrzna). ' +
+      'Po złożeniu wolna krawędź panelu wsuwanego (2 / 5) zatrzymuje się ok. 2 mm przed linią złożenia ' +
+      'okładki (1 / 2), a krawędzie okładki i tyłu licują się. ' +
+      'Upewnij się, że w projekcie linie składania są przesunięte o tę różnicę, a nie w równych trzecich częściach.');
+  }
+} else if (P.fold === 'Z'){
+  add('info', G1, 'Składanie w Z: panele równe po ' + fmt0(P.foldedW) + ' mm',
+    'Harmonijka nie ma panelu wsuwanego, więc wszystkie panele mają tę samą szerokość, a linie składania wypadają w równych trzecich częściach arkusza.');
+}
+
+A.pdfPages.slice(0, 6).forEach((pg, i) => {
+  const expected = pg.kind === 'sheet' ? [P.sheetW, P.sheetH]
+    : pg.kind === 'panel' ? [(A.mode === 'panels' && P.widths[i+1]) ? P.widths[i+1] : maxPanelW(), P.panelH]
+    : null;
+  const kindLabel = pg.kind === 'sheet' ? 'arkusz' : 'panel';
+  const sizeTxt = '<span class="mono">' + fmt(pg.wMm) + ' × ' + fmt(pg.hMm) + ' mm</span>';
+  if (!expected){
+    add('warn', G1, 'Strona ' + (i+1) + ': nietypowy format ' + fmt(pg.wMm) + ' × ' + fmt(pg.hMm) + ' mm',
+      'Nie jest to ani arkusz płasko (' + dimTxt(P.sheetW,P.sheetH) + '), ani panel (ok. ' +
+      dimTxt(maxPanelW(), P.panelH) + '). Orientacja: ' +
+      (pg.wMm > pg.hMm ? 'pozioma' : 'pionowa') + (pg.rotation ? ', rotacja ' + pg.rotation + '°' : '') + '.');
+    return;
+  }
+  const dw = pg.wMm - expected[0], dh = pg.hMm - expected[1];
+  if (Math.abs(dw) <= 2 && Math.abs(dh) <= 2)
+    add('ok', G1, 'Strona ' + (i+1) + ': format netto (' + kindLabel + ') — ' + fmt(pg.wMm) + ' × ' + fmt(pg.hMm) + ' mm',
+      'Zgodny z oczekiwanym <span class="mono">' + dimTxt(expected[0],expected[1]) + '</span> (tolerancja ±2 mm). Uwaga: format dokładnie netto oznacza brak spadu w pliku — patrz sekcja boxów.');
+  else if (dw > 2 && dh > 2)
+    add('warn', G1, 'Strona ' + (i+1) + ': większa od formatu netto o ' + fmt(dw) + ' × ' + fmt(dh) + ' mm',
+      'Rozmiar strony ' + sizeTxt + ' przy oczekiwanym netto <span class="mono">' + dimTxt(expected[0],expected[1]) +
+      '</span>, czyli ok. <span class="mono">' + fmt(dw/2) + ' mm</span> zapasu z każdej strony — typowy objaw znaczników cięcia i/lub spadu wliczonych w stronę. ' +
+      'Podgląd 3D przycina symetrycznie do netto (suwak w ustawieniach); do druku bezpieczniej eksportować z prawidłowym TrimBox/BleedBox.');
+  else
+    add('warn', G1, 'Strona ' + (i+1) + ': rozmiar ' + fmt(pg.wMm) + ' × ' + fmt(pg.hMm) + ' mm odbiega od formatu netto',
+      'Oczekiwano <span class="mono">' + dimTxt(expected[0],expected[1]) + '</span> netto (plus ewentualny spad). Różnica: ' +
+      '<span class="mono">' + (dw>=0?'+':'') + fmt(dw) + ' × ' + (dh>=0?'+':'') + fmt(dh) + ' mm</span>.');
+});
+
+}
+
+function buildFileItems(A, prefix, layoutFn){
   const tacLimit = parseInt($('#tacSelect').value, 10);
   const minPpi = clamp(parseInt($('#ppiInput').value, 10) || 300, 72, 600);
   const errPpi = Math.round(minPpi * 2/3);
   const items = [];
-  const add = (level, group, title, detail) => items.push({level, group, title, detail});
+  const add = (level, group, title, detail) =>
+    items.push({level, group: prefix ? prefix + ' — ' + group : group, title, detail});
 
-  /* ---------- 1. format i strony ---------- */
-  const G1 = 'Format i strony';
-  if (A.mode === 'a3x2')
-    add('ok', G1, 'Układ poprawny: 2 strony A3', 'Strona 1 = rozkładówka zewnętrzna (4 + 1), strona 2 = wewnętrzna (2 + 3).');
-  else if (A.mode === 'a4x4')
-    add('ok', G1, 'Układ poprawny: 4 strony A4', 'Kolejność 1–4: okładka, środek lewy, środek prawy, tył. Arkusz A3 złoży drukarnia z tych stron.');
-  else if (A.mode === 'a3x1')
-    add('err', G1, 'Brak rozkładówki wewnętrznej / drugiej strony arkusza',
-      'Plik ma tylko <span class="mono">1 stronę A3</span> (rozkładówka zewnętrzna: tył + okładka). Środek ulotki (strony 2–3) jest pusty — do druku dwustronnego potrzebna jest druga strona A3 albo układ 4 × A4.');
-  else
-    add('err', G1, 'Liczba stron / format niezgodne z produktem',
-      'Oczekiwano <span class="mono">2 stron A3</span> albo <span class="mono">4 stron A4</span>, plik ma <span class="mono">' +
-      A.pageCount + ' str.</span> Podgląd pokazuje strony najlepiej, jak się da, ale taki plik nie odpowiada ulotce składanej do A4.');
-
-  A.pdfPages.slice(0, 6).forEach((p, i) => {
-    const expected = p.kind === 'A3' ? [420,297] : p.kind === 'A4' ? [210,297] : null;
-    const sizeTxt = '<span class="mono">' + fmt(p.wMm) + ' × ' + fmt(p.hMm) + ' mm</span>';
-    if (!expected){
-      add('warn', G1, 'Strona ' + (i+1) + ': nietypowy format ' + fmt(p.wMm) + ' × ' + fmt(p.hMm) + ' mm',
-        'Nie jest to ani A3 poziomo (420 × 297 mm), ani A4 pionowo (210 × 297 mm). Orientacja: ' +
-        (p.wMm > p.hMm ? 'pozioma' : 'pionowa') + (p.rotation ? ', rotacja ' + p.rotation + '°' : '') + '.');
-      return;
-    }
-    const dw = p.wMm - expected[0], dh = p.hMm - expected[1];
-    if (Math.abs(dw) <= 2 && Math.abs(dh) <= 2)
-      add('ok', G1, 'Strona ' + (i+1) + ': format netto ' + (p.kind) + ' — ' + fmt(p.wMm) + ' × ' + fmt(p.hMm) + ' mm',
-        'Zgodny z oczekiwanym <span class="mono">' + expected[0] + ' × ' + expected[1] + ' mm</span> (tolerancja ±2 mm). Uwaga: format dokładnie netto oznacza brak spadu w pliku — patrz sekcja boxów.');
-    else if (dw > 2 && dh > 2)
-      add('warn', G1, 'Strona ' + (i+1) + ': większa od ' + p.kind + ' o ' + fmt(dw) + ' × ' + fmt(dh) + ' mm',
-        'Rozmiar strony ' + sizeTxt + ' przy oczekiwanym netto <span class="mono">' + expected[0] + ' × ' + expected[1] +
-        ' mm</span>, czyli ok. <span class="mono">' + fmt(dw/2) + ' mm</span> zapasu z każdej strony — typowy objaw znaczników cięcia i/lub spadu wliczonych w stronę. ' +
-        'Podgląd 3D przycina symetrycznie do netto (suwak w ustawieniach); do druku bezpieczniej eksportować z prawidłowym TrimBox/BleedBox.');
-    else
-      add('warn', G1, 'Strona ' + (i+1) + ': rozmiar ' + fmt(p.wMm) + ' × ' + fmt(p.hMm) + ' mm odbiega od ' + p.kind,
-        'Oczekiwano <span class="mono">' + expected[0] + ' × ' + expected[1] + ' mm</span> netto (plus ewentualny spad). Różnica: ' +
-        '<span class="mono">' + (dw>=0?'+':'') + fmt(dw) + ' × ' + (dh>=0?'+':'') + fmt(dh) + ' mm</span>.');
-  });
+  layoutFn(A, add);
 
   /* ---------- 2. boxy i spad ---------- */
   const G2 = 'Boxy i spad (bleed)';
@@ -2388,10 +3758,160 @@ function buildReport(){
   if (A.encrypted)
     add('warn', G6, 'Plik jest zaszyfrowany (/Encrypt)',
       'Zabezpieczenia mogą blokować impozycję w drukarni. Wyślij wersję bez hasła i ograniczeń.');
+  if (A.interpretedPages != null && A.interpretedPages < A.pageCount)
+    add('info', G6, 'Kontrola tekstu i umieszczeń obrazów na próbie stron',
+      'Przy dużej liczbie stron strumienie treści zinterpretowano dla pierwszych <span class="mono">' +
+      A.interpretedPages + ' z ' + A.pageCount + ' stron</span> (format, obrazy i fonty sprawdzono dla całego pliku). ' +
+      'Małe czcionki na dalszych stronach nie zostały zmierzone.');
   add('info', G6, 'Metadane pliku',
     'PDF <span class="mono">' + esc(A.version || '?') + '</span>, rozmiar <span class="mono">' + fmt(A.fileSize/1048576,2) +
     ' MB</span>, stron: <span class="mono">' + A.pageCount + '</span>. Kontrola: TAC ≤ ' + tacLimit + '%, obrazy ≥ ' + minPpi + ' ppi.');
 
+  return items;
+}
+
+function pageFormatItems(A, add, expected, kindLabel, group){
+  const G = group || 'Format i strony';
+  A.pdfPages.slice(0, 6).forEach((pg, i) => {
+    const dw = pg.wMm - expected[0], dh = pg.hMm - expected[1];
+    if (Math.abs(dw) <= 2 && Math.abs(dh) <= 2)
+      add('ok', G, 'Strona ' + (i+1) + ': format netto (' + kindLabel + ') — ' + fmt(pg.wMm) + ' × ' + fmt(pg.hMm) + ' mm',
+        'Zgodny z oczekiwanym <span class="mono">' + dimTxt(expected[0],expected[1]) + '</span> (tolerancja ±2 mm). Format dokładnie netto oznacza brak spadu w pliku — patrz sekcja boxów.');
+    else if (dw > 2 && dh > 2)
+      add('warn', G, 'Strona ' + (i+1) + ': większa od formatu netto o ' + fmt(dw) + ' × ' + fmt(dh) + ' mm',
+        'Rozmiar <span class="mono">' + fmt(pg.wMm) + ' × ' + fmt(pg.hMm) + ' mm</span> przy netto <span class="mono">' +
+        dimTxt(expected[0],expected[1]) + '</span> — typowy objaw znaczników i/lub spadu wliczonych w stronę. Podgląd przycina symetrycznie do netto.');
+    else
+      add('warn', G, 'Strona ' + (i+1) + ': rozmiar ' + fmt(pg.wMm) + ' × ' + fmt(pg.hMm) + ' mm odbiega od formatu netto',
+        'Oczekiwano <span class="mono">' + dimTxt(expected[0],expected[1]) + '</span> netto (plus ewentualny spad).');
+  });
+  if (A.pdfPages.length > 6){
+    const bad = A.pdfPages.filter(pg =>
+      Math.abs(pg.wMm-expected[0]) > 36 || Math.abs(pg.hMm-expected[1]) > 36).length;
+    if (bad)
+      add('warn', G, bad + ' z ' + A.pdfPages.length + ' stron ma format wyraźnie inny niż ' + dimTxt(expected[0],expected[1]),
+        'Sprawdź, czy wszystkie strony mają ten sam format netto (plus ewentualny spad/znaczniki).');
+    else
+      add('ok', G, 'Format pozostałych stron zgodny (' + A.pdfPages.length + ' stron)',
+        'Wszystkie strony mieszczą się w tolerancji formatu ' + dimTxt(expected[0],expected[1]) + ' z zapasem na spad/znaczniki.');
+  }
+}
+function brochureLayoutItems(A, add){
+  const G = 'Format i strony', T = totalPages();
+  if (A.mode === 'panels')
+    add('ok', G, 'Układ poprawny: ' + T + ' stron A4 w kolejności czytania',
+      '1 = okładka przód, 2 = okładka wewnątrz, 3–' + (T-2) + ' = wnętrze (' + interiorPages() +
+      ' stron), ' + (T-1) + ' = okładka wewnątrz (tył), ' + T + ' = okładka tył.');
+  else if (A.mode === 'spreads')
+    add('ok', G, 'Układ poprawny: ' + (T/2) + ' rozkładówek A3 w kolejności czytania',
+      'Każda rozkładówka 420 × 297 mm zawiera kolejne 2 strony (lewa | prawa).');
+  else
+    add('err', G, 'Liczba stron / format niezgodne z broszurą',
+      'Oczekiwano <span class="mono">' + T + ' stron A4</span> (wnętrze ' + interiorPages() +
+      ' + okładka 4) albo <span class="mono">' + (T/2) + ' rozkładówek A3</span>, plik ma <span class="mono">' +
+      A.pageCount + ' str.</span>' + (A.pageCount % 4 ? ' Liczba stron nie jest wielokrotnością 4 — broszura zszywana wymaga wielokrotności 4.' : ''));
+  if (A.pageCount % 4 === 0 && A.mode !== 'panels' && A.mode !== 'spreads')
+    add('info', G, 'Liczba stron jest wielokrotnością 4', 'Plik ma ' + A.pageCount + ' stron, ale nie odpowiada wybranej liczbie stron wnętrza (' + interiorPages() + ').');
+  pageFormatItems(A, add, A.mode === 'spreads' ? [420,297] : [210,297],
+                  A.mode === 'spreads' ? 'rozkładówka A3' : 'strona A4', G);
+  const sheets = Math.round(T/4);
+  const creepEst = Math.max(0, (sheets-1) * PAPER_MM * 1.5);
+  const detail = 'Złożonych kart włożonych w siebie: <span class="mono">' + sheets + '</span>. Przy papierze ' +
+    fmt(PAPER_MM,2) + ' mm/kartkę szacunkowa grubość grzbietu to ok. <span class="mono">' + fmt(spineEstimateMm()) +
+    ' mm</span>, a wysunięcie krawędzi kart wewnętrznych (creep) rzędu <span class="mono">' + fmt(creepEst) +
+    ' mm</span>. W podglądzie wybrzuszenie i creep są lekko przeskalowane (symulacja).';
+  if (interiorPages() >= 48)
+    add('warn', G, 'Wybrzuszenie grzbietu i creep przy ' + interiorPages() + ' stronach wnętrza',
+      detail + ' Przy tej liczbie stron rozważ kompensację creepu (shingling) i potwierdź grubość papieru z drukarnią.');
+  else
+    add('info', G, 'Wybrzuszenie grzbietu i creep (symulacja)', detail);
+}
+function catalogCoverLayoutItems(A, add){
+  const G = 'Format i strony';
+  const est = spineEstimateMm();
+  if (A.pageCount === 2)
+    add('ok', G, 'Okładka: 2 strony (zewnętrzna + wewnętrzna)',
+      'Strona 1 = tył | grzbiet | przód, strona 2 = wnętrze okładki.');
+  else if (A.pageCount === 1)
+    add('warn', G, 'Okładka: tylko 1 strona (zewnętrzna)',
+      'Brak wnętrza okładki w pliku — w podglądzie wnętrze okładki jest puste. Jeśli wnętrze okładki ma być zadrukowane, doślij drugą stronę.');
+  else
+    add('err', G, 'Okładka: oczekiwano 1–2 stron, plik ma ' + A.pageCount,
+      'Plik okładki powinien zawierać rozkładówkę płasko (tył | grzbiet | przód), opcjonalnie z wnętrzem jako drugą stroną.');
+  A.pdfPages.slice(0,2).forEach((pg,i) => {
+    const spineFile = pg.wMm - 420;
+    if (Math.abs(pg.hMm - 297) > 36)
+      add('warn', G, 'Strona okładki ' + (i+1) + ': wysokość ' + fmt(pg.hMm) + ' mm zamiast 297 mm',
+        'Rozkładówka okładki powinna mieć wysokość <span class="mono">297 mm</span> netto (plus ewentualny spad).');
+    if (spineFile <= 0.5)
+      add('err', G, 'Brak grzbietu w pliku okładki (szerokość ' + fmt(pg.wMm) + ' mm)',
+        'Szerokość rozkładówki to <span class="mono">' + fmt(pg.wMm) + ' mm</span>, czyli 210 + grzbiet + 210 daje grzbiet ' +
+        '<span class="mono">' + fmt(spineFile) + ' mm</span>. Dla ' + interiorPages() + ' stron wnętrza szacunkowy grzbiet to ok. ' +
+        fmt(est) + ' mm, więc rozkładówka powinna mieć ok. ' + fmt(420+est) + ' mm szerokości.');
+    else {
+      const diff = Math.abs(spineFile - est);
+      const lvl = diff <= 1 ? 'ok' : diff <= 2.5 ? 'warn' : 'err';
+      add(lvl, G, 'Grzbiet z pliku okładki: ' + fmt(spineFile) + ' mm (szacunek ' + fmt(est) + ' mm)',
+        'Szerokość rozkładówki <span class="mono">' + fmt(pg.wMm) + ' × ' + fmt(pg.hMm) + ' mm</span> = 210 + ' +
+        fmt(spineFile) + ' + 210. Szacunek dla ' + interiorPages() + ' stron wnętrza przy papierze ' + fmt(PAPER_MM,2) +
+        ' mm/kartkę: <span class="mono">' + fmt(est) + ' mm</span>.' +
+        (lvl === 'ok' ? ' Zgodność w granicach 1 mm.'
+          : ' Różnica ' + fmt(diff) + ' mm — potwierdź grubość papieru i szerokość grzbietu z drukarnią, inaczej grafika grzbietu przesunie się na okładkę.'));
+    }
+  });
+  add('info', G, 'Big otwierający 6 mm od grzbietu',
+    'Linie bigowania wypadają 6 mm od krawędzi grzbietu na okładce przedniej i tylnej. W podglądzie okładka zgina się na bigu, ' +
+    'a pasek między grzbietem a bigiem zostaje w płaszczyźnie bloku; w widoku „Okładka płasko” bigi zaznaczają przerywane linie.');
+}
+function catalogInteriorLayoutItems(A, add){
+  const G = 'Format i strony', N = interiorPages();
+  if (A.pageCount === N)
+    add('ok', G, 'Wnętrze: ' + N + ' stron A4 w kolejności czytania', 'Liczba stron zgodna z wyborem.');
+  else
+    add('err', G, 'Wnętrze: oczekiwano ' + N + ' stron, plik ma ' + A.pageCount,
+      'Zmień wybór „Strony wnętrza” albo doślij plik z ' + N + ' stronami.' +
+      (A.pageCount % 4 ? ' Liczba stron nie jest wielokrotnością 4.' : ''));
+  if (A.pageCount % 4 !== 0)
+    add('warn', G, 'Liczba stron wnętrza nie jest wielokrotnością 4',
+      'Katalog klejony zwykle składa się z arkuszy 4/8/16-stronicowych; potwierdź z drukarnią.');
+  pageFormatItems(A, add, [210,297], 'strona A4', G);
+}
+function buildReport(){
+  const tacLimit = parseInt($('#tacSelect').value, 10);
+  const minPpi = clamp(parseInt($('#ppiInput').value, 10) || 300, 72, 600);
+  if (isCatalog()){
+    const cover = state.catalogFiles.cover, interior = state.catalogFiles.interior;
+    if (!cover && !interior) return;
+    const items = [];
+    const add = (level, group, title, detail) => items.push({level, group, title, detail});
+    if (!cover)
+      add('err', 'Podsumowanie', 'Brak pliku okładki', 'Wgraj PDF okładki (rozkładówka tył | grzbiet | przód) w polu „Okładka”.');
+    if (!interior)
+      add('err', 'Podsumowanie', 'Brak pliku wnętrza', 'Wgraj PDF wnętrza (' + interiorPages() + ' stron A4) w polu „Wnętrze”.');
+    if (cover && interior){
+      const spineFile = cover.pdfPages.length ? cover.pdfPages[0].wMm - 420 : null;
+      add(spineFile != null && spineFile > 0.5 ? 'ok' : 'warn', 'Podsumowanie',
+        'Katalog: okładka + wnętrze ' + interior.pageCount + ' stron',
+        'Grzbiet z pliku okładki: <span class="mono">' + (spineFile != null ? fmt(spineFile) + ' mm' : 'nie zmierzono') +
+        '</span>, szacunek dla ' + interiorPages() + ' stron: <span class="mono">' + fmt(spineEstimateMm()) +
+        ' mm</span> (papier ' + fmt(PAPER_MM,2) + ' mm/kartkę). Szczegóły osobno dla okładki i wnętrza poniżej.');
+    }
+    if (cover) items.push.apply(items, buildFileItems(cover, 'Okładka', catalogCoverLayoutItems));
+    if (interior) items.push.apply(items, buildFileItems(interior, 'Wnętrze', catalogInteriorLayoutItems));
+    const displayA = {
+      fileName: (cover ? cover.fileName : 'brak okładki') + ' + ' + (interior ? interior.fileName : 'brak wnętrza'),
+      images: [].concat(cover ? cover.images.map(im => Object.assign({source:'Okładka'}, im)) : [],
+                         interior ? interior.images.map(im => Object.assign({source:'Wnętrze'}, im)) : []),
+      fonts: [].concat(cover ? cover.fonts.map(f => Object.assign({source:'Okładka'}, f)) : [],
+                        interior ? interior.fonts.map(f => Object.assign({source:'Wnętrze'}, f)) : []),
+    };
+    state.reportItems = items;
+    renderReport(items, displayA, tacLimit, minPpi);
+    return;
+  }
+  const A = state.analysis;
+  if (!A || A.catalog) return;
+  const items = buildFileItems(A, '', product().fold === 'book' ? brochureLayoutItems : leafletLayoutItems);
   state.reportItems = items;
   renderReport(items, A, tacLimit, minPpi);
 }
@@ -2433,11 +3953,14 @@ function renderReport(items, A, tacLimit, minPpi){
   }
 
   if (A.images.length){
+    const hasSource = A.images.some(im => im.source);
     html += '<h3>Tabela obrazów</h3><div class="table-scroll"><table class="data"><thead><tr>' +
+      (hasSource ? '<th>Plik</th>' : '') +
       '<th>Obiekt</th><th>Piksele</th><th>Przestrzeń</th><th>bpc</th><th>Filtr</th><th>Efektywne ppi</th><th>TAC max / p99</th>' +
       '</tr></thead><tbody>';
     for (const im of A.images){
-      html += '<tr><td>#' + im.ref + '</td><td>' + im.width + '×' + im.height + '</td><td>' + esc(im.cs.label) +
+      html += '<tr>' + (hasSource ? '<td>' + esc(im.source || '') + '</td>' : '') +
+        '<td>#' + im.ref + '</td><td>' + im.width + '×' + im.height + '</td><td>' + esc(im.cs.label) +
         '</td><td>' + (im.bpc || '—') + '</td><td>' + esc(im.filter) + '</td><td>' +
         (im.ppiX != null ? fmt0(im.ppiX) + '×' + fmt0(im.ppiY) + (im.ppiEstimated ? ' (szac.)' : '') : 'nie zmierzono') +
         '</td><td>' + (im.tac ? im.tac.max + '% / ' + im.tac.p99 + '%' : esc(im.tacNote || 'nie zmierzono')) + '</td></tr>';
@@ -2445,10 +3968,13 @@ function renderReport(items, A, tacLimit, minPpi){
     html += '</tbody></table></div>';
   }
   if (A.fonts.length){
+    const fontSource = A.fonts.some(f => f.source);
     html += '<h3>Tabela fontów</h3><div class="table-scroll"><table class="data"><thead><tr>' +
+      (fontSource ? '<th>Plik</th>' : '') +
       '<th>Font</th><th>Typ</th><th>Osadzony</th><th>Subset</th></tr></thead><tbody>';
     for (const f of A.fonts){
-      html += '<tr><td>' + esc(f.name) + '</td><td>' + esc(f.subtype || '—') + '</td><td>' +
+      html += '<tr>' + (fontSource ? '<td>' + esc(f.source || '') + '</td>' : '') +
+        '<td>' + esc(f.name) + '</td><td>' + esc(f.subtype || '—') + '</td><td>' +
         (f.embedded ? 'tak' : 'NIE') + '</td><td>' + (f.subset ? 'tak' : 'nie') + '</td></tr>';
     }
     html += '</tbody></table></div>';
@@ -2463,18 +3989,29 @@ $('#downloadReport').addEventListener('click', () => {
   const A = state.analysis;
   if (!A) return;
   const strip = h => h.replace(/<[^>]+>/g, '').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
-  let md = '# Raport preflightu — ulotka A3 składana do A4\n\n' +
-    '- Plik: ' + A.fileName + '\n- Rozmiar: ' + fmt(A.fileSize/1048576,2) + ' MB, PDF ' + (A.version||'?') +
-    ', stron: ' + A.pageCount + '\n- Układ: ' + modeLabel(A.mode) +
-    '\n- Progi: TAC ≤ ' + $('#tacSelect').value + '%, obrazy ≥ ' + $('#ppiInput').value + ' ppi\n\n';
+  let md = '# Raport preflightu — ' + product().label + '\n\n';
+  if (A.catalog){
+    const cover = state.catalogFiles.cover, interior = state.catalogFiles.interior;
+    md += '- Okładka: ' + (cover ? cover.fileName + ' (' + cover.pageCount + ' str.)' : 'brak') +
+      '\n- Wnętrze: ' + (interior ? interior.fileName + ' (' + interior.pageCount + ' str.)' : 'brak') +
+      '\n- Strony wnętrza (wybór): ' + interiorPages() + ', grzbiet szac. ' + fmt(spineEstimateMm()) + ' mm';
+  } else {
+    md += '- Plik: ' + A.fileName + '\n- Rozmiar: ' + fmt(A.fileSize/1048576,2) + ' MB, PDF ' + (A.version||'?') +
+      ', stron: ' + A.pageCount + '\n- Układ: ' + modeLabel(A.mode);
+  }
+  md += '\n- Progi: TAC ≤ ' + $('#tacSelect').value + '%, obrazy ≥ ' + $('#ppiInput').value + ' ppi\n\n';
   let lastGroup = null;
   for (const item of state.reportItems){
     if (item.group !== lastGroup){ md += '\n## ' + item.group + '\n\n'; lastGroup = item.group; }
     md += '- **[' + LEVEL_LABEL[item.level] + '] ' + item.title + '** — ' + strip(item.detail) + '\n';
   }
-  if (A.images.length){
+  const reportImages = A.catalog
+    ? [].concat(state.catalogFiles.cover ? state.catalogFiles.cover.images : [],
+                state.catalogFiles.interior ? state.catalogFiles.interior.images : [])
+    : A.images;
+  if (reportImages.length){
     md += '\n## Tabela obrazów\n\n| Obiekt | Piksele | Przestrzeń | bpc | Filtr | ppi | TAC max/p99 |\n|---|---|---|---|---|---|---|\n';
-    for (const im of A.images)
+    for (const im of reportImages)
       md += '| #' + im.ref + ' | ' + im.width + '×' + im.height + ' | ' + im.cs.label + ' | ' + (im.bpc||'—') +
         ' | ' + im.filter + ' | ' + (im.ppiX!=null ? fmt0(im.ppiX)+'×'+fmt0(im.ppiY)+(im.ppiEstimated?' (szac.)':'') : 'nie zmierzono') +
         ' | ' + (im.tac ? im.tac.max+'% / '+im.tac.p99+'%' : (im.tacNote||'nie zmierzono')) + ' |\n';
@@ -2483,7 +4020,7 @@ $('#downloadReport').addEventListener('click', () => {
   const blob = new Blob([md], {type:'text/markdown;charset=utf-8'});
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'preflight-' + A.fileName.replace(/\.pdf$/i,'') + '.md';
+  a.download = 'preflight-' + String(A.fileName).replace(/\.pdf$/i,'').replace(/[^\w-]+/g,'-') + '.md';
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 });
