@@ -1,0 +1,2493 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>Animowany 3D podgląd produktu drukarskiego</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+<style>
+:root{
+  color-scheme: light dark;
+  --bg:#ececea; --surface:#ffffff; --surface2:#f5f5f2; --ink:#17181a; --muted:#5d6066;
+  --line:#d8d8d2; --accent:#0e6e8c; --ok:#177245; --warn:#9a6200; --err:#b42318; --info:#4353a8;
+  --ok-bg:#e6f4ec; --warn-bg:#fdf0d5; --err-bg:#fdecea; --info-bg:#e8ebfa;
+  --stage-bg:radial-gradient(120% 90% at 50% 0%, #fdfdfb 0%, #e3e3de 55%, #cfcfc8 100%);
+  --shadow:0 18px 40px rgba(20,20,20,.14);
+  --c:#00a3d9; --m:#e6007e; --y:#ffd200; --k:#17181a;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#131416; --surface:#1d1e21; --surface2:#242529; --ink:#f0f0ec; --muted:#a7a9ae;
+    --line:#34363b; --accent:#4db8d8; --ok:#4cc38a; --warn:#f0b429; --err:#ff8a7a; --info:#93a5ff;
+    --ok-bg:#173326; --warn-bg:#3a2c10; --err-bg:#3d1d19; --info-bg:#232a4a;
+    --stage-bg:radial-gradient(120% 90% at 50% 0%, #2c2d31 0%, #1e1f22 55%, #141517 100%);
+    --shadow:0 18px 40px rgba(0,0,0,.5); --k:#f0f0ec;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;
+  padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+}
+button,input,select{font:inherit;color:inherit}
+button{min-height:2.5rem;cursor:pointer}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+
+/* ---------- header ---------- */
+header.top{max-width:1280px;margin:0 auto;padding:20px 20px 4px}
+.cmyk-bar{display:flex;gap:3px;width:132px;margin-bottom:14px}
+.cmyk-bar span{height:7px;flex:1;border-radius:2px}
+.cmyk-bar .c{background:var(--c)} .cmyk-bar .m{background:var(--m)}
+.cmyk-bar .y{background:var(--y)} .cmyk-bar .k{background:var(--k)}
+header.top h1{font-size:clamp(1.45rem,3.4vw,2.2rem);line-height:1.12;margin:0 0 8px;font-weight:800;letter-spacing:-.01em}
+header.top p{margin:0;color:var(--muted);max-width:72ch;line-height:1.5}
+.spec-chips{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 4px}
+.chip{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:7px 13px;font-size:.86rem;font-weight:600}
+.chip b{font-family:"IBM Plex Mono",monospace;font-weight:600}
+
+/* ---------- layout ---------- */
+main{max-width:1280px;margin:0 auto;padding:16px 20px 48px;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:20px;align-items:start}
+@media (max-width:920px){main{grid-template-columns:1fr;padding:12px 14px 40px}header.top{padding:16px 14px 2px}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.card h2{font-size:1.02rem;margin:0;font-weight:700}
+.card-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:16px 18px 0}
+.card-head .sub{color:var(--muted);font-size:.84rem;text-align:right}
+.left-col{position:sticky;top:14px;display:flex;flex-direction:column;gap:20px}
+@media (max-width:920px){.left-col{position:static}}
+
+/* ---------- 3D stage ---------- */
+.stage{
+  --pw:min(300px,40vw);
+  position:relative;overflow:hidden;border-radius:16px 16px 0 0;
+  height:calc(var(--pw)*1.4142 + 130px);min-height:430px;
+  background:var(--stage-bg);touch-action:none;cursor:move;user-select:none;-webkit-user-select:none;
+  perspective:1500px;
+}
+@media (max-width:920px){.stage{--pw:min(300px,43vw);min-height:400px}}
+.stage.measure-mode{cursor:crosshair!important}
+.stage .floor-shadow{
+  position:absolute;left:50%;top:calc(50% + var(--pw)*.78);width:calc(var(--pw)*1.7);height:44px;
+  transform:translate(-50%,0);background:radial-gradient(50% 50% at 50% 50%,rgba(0,0,0,.42),rgba(0,0,0,0) 70%);
+  filter:blur(6px);pointer-events:none;
+}
+.book-wrap{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d}
+.book{position:absolute;left:0;top:0;width:0;height:0;transform-style:preserve-3d}
+.leaf{
+  position:absolute;left:0;top:calc(var(--pw)*-.7071);width:var(--pw);height:calc(var(--pw)*1.4142);
+  transform-origin:left center;transform-style:preserve-3d;will-change:transform;
+}
+/* kartka podzielona na segmenty — zagięcie rogu (page curl) */
+.seg{position:absolute;transform-style:preserve-3d;will-change:transform}
+.face{
+  position:absolute;inset:0;overflow:hidden;background-color:#fff;background-repeat:no-repeat;
+  background-size:calc(var(--pw)) calc(var(--pw)*1.4142);
+  backface-visibility:hidden;-webkit-backface-visibility:hidden;
+}
+.face.back{transform:rotateY(180deg)}
+.face::after{content:"";position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
+.face.front::after{opacity:var(--shf,0)}
+.face.back::after{opacity:var(--shb,0)}
+.face.edge::before{content:"";position:absolute;top:0;bottom:0;width:2px;background:rgba(0,0,0,.28);pointer-events:none;z-index:1}
+.face.front.edge::before{right:0}.face.back.edge::before{left:0}
+.leaf-shade{position:absolute;top:0;bottom:0;left:0;width:9%;pointer-events:none;
+  backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.leaf-shade.front{transform:translateZ(1.5px);background:linear-gradient(90deg,rgba(0,0,0,.20),rgba(0,0,0,0))}
+.leaf-shade.back{transform:rotateY(180deg) translateZ(1.5px);background:linear-gradient(270deg,rgba(0,0,0,.20),rgba(0,0,0,0))}
+/* zagięty róg-podpowiedź (jak w gazetkach) na wolnej krawędzi wierzchniej strony */
+.dogear{
+  position:absolute;right:0;bottom:0;width:34px;height:34px;z-index:3;pointer-events:none;opacity:0;
+  transition:opacity .25s;backface-visibility:hidden;-webkit-backface-visibility:hidden;
+  clip-path:polygon(0 100%,100% 0,100% 100%);
+  background:linear-gradient(135deg,rgba(0,0,0,.38) 47%,#f2f2ee 54%,#c9c9c1 100%);
+  filter:drop-shadow(-3px -3px 4px rgba(0,0,0,.28));
+}
+.dogear.front{transform:translateZ(1.8px)}
+.dogear.back{transform:rotateY(180deg) translateZ(1.8px)}
+.dogear.show{opacity:.96;animation:dogearPulse 2.4s ease-in-out infinite}
+@keyframes dogearPulse{0%,100%{width:32px;height:32px}50%{width:41px;height:41px}}
+/* miarki i pomiar */
+.ruler{position:absolute;z-index:6;pointer-events:none;display:none}
+.stage.rulers-on .ruler{display:block}
+#rulerH{top:0;left:0;width:100%;height:26px}
+#rulerV{top:0;left:0;width:34px;height:100%}
+.fold-guide{position:absolute;z-index:5;pointer-events:none;display:none;
+  border-left:1.5px dashed var(--accent);opacity:.4}
+/* linia pomiarowa na canvasie w najwyższej warstwie sceny (nad 3D i miarkami) */
+#measureCanvas{position:absolute;inset:0;width:100%;height:100%;z-index:10;pointer-events:none}
+/* chwilowa etykieta pomiaru — tylko długość, znika po puszczeniu LPM */
+.measure-label{
+  position:absolute;z-index:11;display:none;pointer-events:none;white-space:nowrap;
+  background:#c4006b;border:2px solid #fff;border-radius:999px;padding:3px 10px;
+  font-family:"IBM Plex Mono",monospace;font-size:.82rem;font-weight:600;
+  line-height:1.35;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.4);
+}
+.stage-hint{
+  position:absolute;left:12px;bottom:10px;font-size:.76rem;color:var(--muted);z-index:6;
+  background:color-mix(in srgb,var(--surface) 82%,transparent);border:1px solid var(--line);
+  padding:5px 10px;border-radius:999px;pointer-events:none;max-width:calc(100% - 24px);line-height:1.4;
+}
+.stage.rulers-on .stage-hint{left:44px;max-width:calc(100% - 56px)}
+.stage.rulers-on .stage-file{top:34px}
+.stage-file{
+  position:absolute;right:12px;top:10px;max-width:62%;font-size:.76rem;color:var(--muted);
+  background:color-mix(in srgb,var(--surface) 82%,transparent);border:1px solid var(--line);
+  padding:5px 10px;border-radius:999px;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+
+/* ---------- controls ---------- */
+.controls{padding:16px 18px 18px;display:flex;flex-direction:column;gap:14px}
+.ctl-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ctl-row label{font-size:.86rem;font-weight:600;white-space:nowrap}
+.ctl-row .val{font-family:"IBM Plex Mono",monospace;font-size:.84rem;color:var(--muted);min-width:3.2em;text-align:right}
+input[type=range]{flex:1;min-width:120px;accent-color:var(--accent);height:2.5rem;margin:0}
+.btn{
+  border:1px solid var(--line);background:var(--surface2);border-radius:10px;padding:8px 16px;font-weight:700;
+  display:inline-flex;align-items:center;gap:8px;
+}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.presets{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+@media (max-width:560px){.presets{grid-template-columns:repeat(2,1fr)}}
+.presets .btn{justify-content:center;padding:8px 6px;font-size:.86rem;text-align:center}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.8rem;color:var(--muted)}
+.legend b{color:var(--ink)}
+
+/* ---------- upload ---------- */
+.dropzone{
+  margin:16px 18px 0;border:2px dashed var(--line);border-radius:14px;padding:22px 18px;text-align:center;
+  transition:border-color .15s,background .15s;cursor:pointer;
+}
+.dropzone:hover,.dropzone.drag{border-color:var(--accent);background:var(--surface2)}
+.dropzone .big{font-weight:800;font-size:1.05rem;margin-bottom:4px}
+.dropzone .small{color:var(--muted);font-size:.86rem;line-height:1.45}
+.dropzone input{display:none}
+.file-info{padding:12px 18px 0;font-size:.88rem;color:var(--muted);line-height:1.55;display:none}
+.file-info b{color:var(--ink)}
+.progress{display:none;margin:14px 18px 0;font-size:.88rem;color:var(--accent);font-weight:600;align-items:center;gap:10px}
+.progress::before{
+  content:"";flex:0 0 auto;width:17px;height:17px;border-radius:50%;
+  background:conic-gradient(var(--c) 0 25%,var(--m) 0 50%,var(--y) 0 75%,var(--k) 0 100%);
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));
+  mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));
+  animation:spin .9s linear infinite;
+}
+.dropzone.busy{opacity:.55;pointer-events:none}
+.btn:disabled{opacity:.5;cursor:default}
+/* kręciołek na czas przeliczeń po wgraniu pliku */
+.busy-overlay{
+  position:absolute;inset:0;z-index:12;display:none;pointer-events:none;
+  flex-direction:column;align-items:center;justify-content:center;gap:13px;
+  background:color-mix(in srgb,var(--surface) 52%,transparent);text-align:center;padding:20px;
+}
+.busy-overlay.on{display:flex}
+.spinner{
+  width:56px;height:56px;border-radius:50%;
+  background:conic-gradient(var(--c) 0 25%,var(--m) 0 50%,var(--y) 0 75%,var(--k) 0 100%);
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 10px),#000 calc(100% - 9px));
+  mask:radial-gradient(farthest-side,transparent calc(100% - 10px),#000 calc(100% - 9px));
+  animation:spin .9s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes busyPulse{0%,100%{opacity:.3}50%{opacity:1}}
+.busy-text{
+  font-weight:700;font-size:1rem;background:color-mix(in srgb,var(--surface) 88%,transparent);
+  border:1px solid var(--line);border-radius:999px;padding:7px 16px;
+}
+.busy-sub{color:var(--muted);font-size:.84rem;max-width:90%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.error-box{display:none;margin:14px 18px 0;padding:12px 14px;border-radius:10px;background:var(--err-bg);color:var(--err);font-size:.9rem;line-height:1.5}
+
+/* ---------- settings ---------- */
+.settings{padding:16px 18px 18px;display:flex;flex-direction:column;gap:14px}
+.set-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.set-row label{font-size:.9rem;font-weight:600}
+.set-row .hint{flex-basis:100%;font-size:.8rem;color:var(--muted);line-height:1.45;margin-top:-6px}
+.switch{display:inline-flex;align-items:center;gap:10px;cursor:pointer;min-height:2.5rem}
+.switch input{width:20px;height:20px;accent-color:var(--accent);margin:0}
+select,input[type=number]{
+  border:1px solid var(--line);background:var(--surface2);border-radius:9px;padding:8px 10px;min-height:2.5rem;
+  font-family:"IBM Plex Mono",monospace;font-size:.9rem;
+}
+input[type=number]{width:92px}
+
+/* ---------- report ---------- */
+.verdict{margin:16px 18px 0;padding:16px;border-radius:12px;background:var(--surface2);border:1px solid var(--line)}
+.verdict .v-title{font-weight:800;font-size:1.08rem;margin-bottom:4px}
+.verdict .v-sub{color:var(--muted);font-size:.88rem;line-height:1.5}
+.verdict.bad{background:var(--err-bg);border-color:transparent}
+.verdict.mid{background:var(--warn-bg);border-color:transparent}
+.verdict.good{background:var(--ok-bg);border-color:transparent}
+.counts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.count{border-radius:999px;padding:5px 12px;font-size:.83rem;font-weight:700}
+.count.err{background:var(--err-bg);color:var(--err)}
+.count.warn{background:var(--warn-bg);color:var(--warn)}
+.count.ok{background:var(--ok-bg);color:var(--ok)}
+.count.info{background:var(--info-bg);color:var(--info)}
+.report{padding:8px 18px 6px}
+.report h3{font-size:.82rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:20px 0 8px}
+.item{display:flex;gap:11px;padding:10px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:none}
+.badge{
+  flex:0 0 auto;height:1.55rem;min-width:3.4rem;padding:0 8px;border-radius:999px;
+  display:inline-flex;align-items:center;justify-content:center;
+  font-size:.72rem;font-weight:800;letter-spacing:.04em;margin-top:1px;
+}
+.badge.ok{background:var(--ok-bg);color:var(--ok)}
+.badge.warn{background:var(--warn-bg);color:var(--warn)}
+.badge.err{background:var(--err-bg);color:var(--err)}
+.badge.info{background:var(--info-bg);color:var(--info)}
+.item .t{font-weight:700;font-size:.94rem;line-height:1.4}
+.item .d{color:var(--muted);font-size:.87rem;line-height:1.55;margin-top:2px;overflow-wrap:anywhere}
+.item .d .mono{color:var(--ink)}
+table.data{width:100%;border-collapse:collapse;font-size:.84rem;margin:6px 0 4px}
+table.data th{text-align:left;color:var(--muted);font-weight:600;padding:6px 8px 6px 0;border-bottom:1px solid var(--line);white-space:nowrap}
+table.data td{padding:7px 8px 7px 0;border-bottom:1px solid var(--line);vertical-align:top;font-family:"IBM Plex Mono",monospace;font-size:.82rem}
+table.data tr:last-child td{border-bottom:none}
+.table-scroll{overflow-x:auto}
+.note{padding:14px 18px 18px;color:var(--muted);font-size:.83rem;line-height:1.6}
+.report-actions{padding:0 18px 18px;display:none;gap:10px;flex-wrap:wrap}
+.empty-report{padding:18px;color:var(--muted);line-height:1.6;font-size:.92rem}
+footer{max-width:1280px;margin:0 auto;padding:0 20px 36px;color:var(--muted);font-size:.83rem;line-height:1.6}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none!important;animation:none!important}
+  .spinner,.progress::before{animation:busyPulse 1.6s ease-in-out infinite!important}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="cmyk-bar" aria-hidden="true"><span class="c"></span><span class="m"></span><span class="y"></span><span class="k"></span></div>
+  <h1>Ulotka A3 składana do A4 — podgląd 3D i preflight PDF</h1>
+  <p>Wgraj plik PDF, a moduł pokaże animowane składanie arkusza i sprawdzi przygotowanie do druku: format, spady, rozdzielczość i przestrzeń barw obrazów, osadzenie fontów, małe czcionki w kolorach wieloskładnikowych oraz sumę farb (TAC). Wszystko liczone jest lokalnie w przeglądarce — plik nie jest nigdzie wysyłany.</p>
+  <div class="spec-chips">
+    <span class="chip">Arkusz <b>420 × 297 mm</b> (A3 poziomo)</span>
+    <span class="chip">Po złożeniu <b>210 × 297 mm</b> (A4)</span>
+    <span class="chip">Panele <b>1 okładka · 2–3 środek · 4 tył</b></span>
+    <span class="chip">Akceptowane układy: <b>2 strony A3</b> albo <b>4 strony A4</b></span>
+  </div>
+</header>
+
+<main>
+  <div class="left-col">
+    <section class="card" aria-label="Podgląd 3D">
+      <div class="stage rulers-on" id="stage">
+        <div class="floor-shadow" id="floorShadow"></div>
+        <div class="book-wrap" id="bookWrap">
+          <div class="book" id="book">
+            <div class="leaf" id="leafB"></div>
+            <div class="leaf" id="leafA"></div>
+          </div>
+        </div>
+        <div class="fold-guide" id="foldGuide"></div>
+        <canvas class="ruler" id="rulerH" aria-hidden="true"></canvas>
+        <canvas class="ruler" id="rulerV" aria-hidden="true"></canvas>
+        <canvas id="measureCanvas" aria-hidden="true"></canvas>
+        <div class="measure-label" id="measureLabel"></div>
+        <div class="busy-overlay" id="busyOverlay" role="status" aria-live="polite" aria-hidden="true">
+          <div class="spinner" aria-hidden="true"></div>
+          <div class="busy-text" id="busyText">Wczytuję plik…</div>
+          <div class="busy-sub" id="busyFile"></div>
+        </div>
+        <div class="stage-file" id="stageFile">panele zastępcze — wgraj PDF</div>
+        <div class="stage-hint" id="stageHint">Złap prawy róg okładki i przeciągnij w lewo · tło = obrót widoku</div>
+      </div>
+      <div class="controls">
+        <div class="ctl-row">
+          <button class="btn primary" id="playBtn" type="button">▶ Odtwórz animację</button>
+          <label for="openSlider">Otwarcie</label>
+          <input type="range" id="openSlider" min="0" max="100" value="0" step="0.5" aria-label="Stopień otwarcia ulotki">
+          <span class="val" id="openVal">0%</span>
+        </div>
+        <div class="presets" role="group" aria-label="Widoki">
+          <button class="btn preset active" type="button" data-preset="closed">Zamknięta<br>(okładka)</button>
+          <button class="btn preset" type="button" data-preset="open">Otwarta<br>(środek 2–3)</button>
+          <button class="btn preset" type="button" data-preset="back">Tył<br>(strona 4)</button>
+          <button class="btn preset" type="button" data-preset="spread">Rozkładówka<br>zewnętrzna</button>
+        </div>
+        <div class="ctl-row">
+          <label for="zoomSlider">Zoom</label>
+          <input type="range" id="zoomSlider" min="55" max="170" value="100" step="1" aria-label="Powiększenie podglądu">
+          <span class="val" id="zoomVal">100%</span>
+          <button class="btn" id="resetView" type="button">Resetuj widok</button>
+        </div>
+        <div class="ctl-row">
+          <button class="btn active" id="rulersBtn" type="button" aria-pressed="true">Miarki</button>
+          <button class="btn" id="straightenBtn" type="button">Wyprostuj widok</button>
+          <button class="btn" id="measureBtn" type="button" aria-pressed="false">Pomiar</button>
+          <span class="legend" style="flex:1;min-width:180px">LPM na rogu strony = przewracanie · LPM na tle = obrót · klik kółkiem myszy = tryb pomiaru (widok prostuje się automatycznie; przytrzymaj LPM, puść — linia znika) · miarki w mm</span>
+        </div>
+        <div class="legend" id="panelLegend">
+          <span><b>1</b> okładka</span><span><b>2</b> środek lewy</span><span><b>3</b> środek prawy</span><span><b>4</b> tył</span>
+          <span id="legendNote">— panele zastępcze, jeszcze bez pliku</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:20px;min-width:0">
+    <section class="card" id="uploadCard" aria-label="Wgrywanie pliku">
+      <div class="card-head"><h2>Plik PDF</h2><span class="sub">przetwarzanie lokalne</span></div>
+      <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Wybierz plik PDF lub upuść go tutaj">
+        <div class="big">Upuść PDF tutaj albo kliknij, aby wybrać</div>
+        <div class="small">2 strony A3 (rozkładówka zewnętrzna + wewnętrzna) albo 4 strony A4 w kolejności 1–4.<br>Jedna strona A3 też zadziała — środek pokażemy jako pusty i zgłosimy brak drugiej strony.</div>
+        <input type="file" id="fileInput" accept="application/pdf,.pdf">
+      </div>
+      <div class="file-info" id="fileInfo"></div>
+      <div class="progress" id="progress"></div>
+      <div class="error-box" id="errorBox"></div>
+      <div style="height:18px"></div>
+    </section>
+
+    <section class="card" aria-label="Ustawienia">
+      <div class="card-head"><h2>Ustawienia kontroli</h2><span class="sub">zmiana przelicza raport</span></div>
+      <div class="settings">
+        <div class="set-row">
+          <label class="switch"><input type="checkbox" id="cropToggle"> Przytnij do formatu netto (usuń znaczniki i spad)</label>
+          <div class="hint">Gdy strona jest większa niż 420 × 297 mm (albo 210 × 297 mm dla stron A4), przycinamy symetrycznie ze środka. Podgląd 3D pokazuje przycięte panele.</div>
+        </div>
+        <div class="set-row">
+          <label for="cropSlider">Margines przycięcia</label>
+          <input type="range" id="cropSlider" min="0" max="15" step="0.1" value="0" style="flex:1;min-width:120px">
+          <span class="val mono" id="cropVal">0,0 mm</span>
+        </div>
+        <div class="set-row">
+          <label for="tacSelect">Limit sumy farb TAC</label>
+          <select id="tacSelect">
+            <option value="280">280%</option>
+            <option value="300" selected>300%</option>
+            <option value="320">320%</option>
+          </select>
+          <label for="ppiInput">Min. rozdzielczość obrazów</label>
+          <span style="white-space:nowrap"><input type="number" id="ppiInput" value="300" min="72" max="600" step="10"> ppi</span>
+          <div class="hint">TAC 300% to typowy limit dla papieru powlekanego (np. profil FOGRA39); 280% dla papierów niepowlekanych, 320% tylko gdy drukarnia tak zaleca. Obrazy poniżej progu to uwaga, a poniżej ⅔ progu (przy 300 ppi: poniżej 200 ppi) — błąd.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="reportCard" aria-label="Raport preflightu">
+      <div class="card-head"><h2>Raport preflightu</h2><span class="sub" id="reportSub">brak pliku</span></div>
+      <div id="reportArea">
+        <div class="empty-report">Po wgraniu PDF pojawi się tu werdykt oraz lista kontroli z wartościami zmierzonymi i progami: format i boxy, obrazy (ppi, CMYK/RGB, TAC rastra), fonty, małe czcionki i kolory, przezroczystości, overprint i OutputIntent.</div>
+      </div>
+      <div class="report-actions" id="reportActions">
+        <button class="btn" id="downloadReport" type="button">Pobierz raport (.md)</button>
+      </div>
+      <div class="note">To preflight wstępny wykonywany w przeglądarce, a nie certyfikowana walidacja PDF/X. Nie zastępuje kontroli w drukarni ani w profesjonalnym oprogramowaniu (np. Acrobat Preflight, PitStop) — zwłaszcza przy plikach z kompresją obiektów, warstwami i efektami przezroczystości. Pozycje oznaczone „nie zmierzono” oznaczają, że danych nie dało się wiarygodnie odczytać, a nie że są poprawne.</div>
+    </section>
+  </div>
+</main>
+
+<footer>Produkt: ulotka 2 × A4 składana do A4, czyli arkusz A3 (420 × 297 mm) składany na pół wzdłuż krótszego boku. Rozkładówka zewnętrzna: lewy panel to strona 4 (tył), prawy to strona 1 (okładka). Rozkładówka wewnętrzna: strony 2 i 3.</footer>
+<script>
+'use strict';
+/* ============================================================
+   Ulotka A3 składana do A4 — podgląd 3D + preflight PDF
+   Wszystko lokalnie: PDF.js (render) + własny parser surowego PDF.
+   ============================================================ */
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const MM = 25.4 / 72;                 // punkt PDF -> mm
+const fmt = (n, d=1) => (n==null || !isFinite(n)) ? '—' : n.toLocaleString('pl-PL',{minimumFractionDigits:d,maximumFractionDigits:d});
+const fmt0 = n => (n==null || !isFinite(n)) ? '—' : Math.round(n).toLocaleString('pl-PL');
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
+const lerp = (a,b,t) => a + (b-a)*t;
+const smooth = t => t*t*(3-2*t);
+/* oddanie sterowania przeglądarce w długich pętlach — spinner ma się kręcić */
+const yieldToBrowser = () => new Promise(r => setTimeout(r, 0));
+
+/* ---------------- stan ---------------- */
+const state = {
+  // geometria 3D: a = kąt liścia okładki (0 zamknięty, -180 otwarty),
+  // b = kąt liścia tylnego (0 normalnie, -180 zamknięta na stronie 4,
+  //     +180 rozkładówka zewnętrzna 4–1)
+  a: 0, b: 0, orbitX: 10, orbitY: -22, zoom: 1,
+  playing: false, playT: 0, tween: null,
+  rulers: true, measureMode: false, measure: null,   // measure: {p1:{x,y},p2:{x,y}} w mm produktu
+  fileName: null, analysis: null, reportItems: [],
+  pageCanvases: [],          // {canvas, wMm, hMm, kind:'A3'|'A4'|'other'}
+  mode: null,                // 'a3x2' | 'a3x1' | 'a4x4' | 'other'
+  cropMm: 0, cropOn: false,
+};
+
+/* ---------------- panele: segmentowa kartka z zagięciem rogu ----------------
+   Każdy liść (1–2 i 3–4) to siatka segmentów COLS×ROWS. Podczas przewracania
+   segmenty układają się w zakrzywioną powierzchnię: wolna krawędź i róg, za
+   który złapano stronę, wyprzedzają ruch (page curl jak w gazetkach). */
+const PANEL_LABELS = {1:'Okładka', 2:'Środek — lewy', 3:'Środek — prawy', 4:'Tył'};
+const COLS = 20, ROWS = 8;
+const stageEl = $('#stage'), bookEl = $('#book'), bookWrap = $('#bookWrap');
+const leafAEl = $('#leafA'), leafBEl = $('#leafB'), floorShadow = $('#floorShadow');
+const hintEl = $('#stageHint'), foldGuide = $('#foldGuide');
+const rulerH = $('#rulerH'), rulerV = $('#rulerV');
+const measureCanvas = $('#measureCanvas'), measureLabel = $('#measureLabel');
+
+const leaves = {
+  A:{el:leafAEl, key:'a', frontPanel:1, backPanel:2, segs:[], flat:true,
+     dirSmooth:-1, dirTarget:-1, grabV:1, prevAngle:0, dogFront:null, dogBack:null},
+  B:{el:leafBEl, key:'b', frontPanel:3, backPanel:4, segs:[], flat:true,
+     dirSmooth:-1, dirTarget:-1, grabV:1, prevAngle:0, dogFront:null, dogBack:null},
+};
+function buildLeaf(leaf){
+  let html = '';
+  for (let r=0;r<ROWS;r++) for (let c=0;c<COLS;c++){
+    const edge = c === COLS-1 ? ' edge' : '';
+    const by = 'calc(var(--pw) * ' + (-1.4142*r/ROWS).toFixed(5) + ')';
+    html += '<div class="seg" style="left:' + (c/COLS*100) + '%;top:' + (r/ROWS*100) + '%;' +
+      'width:calc(' + (100/COLS) + '% + 1.5px);height:calc(' + (100/ROWS) + '% + 1.5px)">' +
+      '<div class="face front' + edge + '" data-panel="' + leaf.frontPanel + '" style="background-position:calc(var(--pw) * ' +
+        (-c/COLS).toFixed(5) + ') ' + by + '"></div>' +
+      '<div class="face back' + edge + '" data-panel="' + leaf.backPanel + '" style="background-position:calc(var(--pw) * ' +
+        (-(COLS-1-c)/COLS).toFixed(5) + ') ' + by + '"></div></div>';
+  }
+  html += '<div class="leaf-shade front"></div><div class="leaf-shade back"></div>' +
+          '<div class="dogear front"></div><div class="dogear back"></div>';
+  leaf.el.innerHTML = html;
+  leaf.segs = Array.from(leaf.el.querySelectorAll('.seg')).map((el,i) =>
+    ({el, c:i%COLS, r:Math.floor(i/COLS)}));
+  leaf.dogFront = leaf.el.querySelector('.dogear.front');
+  leaf.dogBack = leaf.el.querySelector('.dogear.back');
+}
+buildLeaf(leaves.A); buildLeaf(leaves.B);
+
+const placeholderInfo = {};
+function setPanelImage(panel, dataUrl){
+  delete placeholderInfo[panel];
+  document.querySelectorAll('.face[data-panel="' + panel + '"]').forEach(f => {
+    f.style.backgroundImage = 'url("' + dataUrl + '")';
+  });
+}
+function setPlaceholder(panel, missing, note){
+  placeholderInfo[panel] = {missing:!!missing, note:note || null};
+  const cv = document.createElement('canvas'); cv.width = 630; cv.height = 891;
+  const x = cv.getContext('2d');
+  x.fillStyle = missing ? '#fdf3f2' : '#fbfbfa'; x.fillRect(0,0,630,891);
+  x.save(); x.translate(315,445); x.rotate(-Math.PI/4);
+  x.fillStyle = missing ? '#f9e7e4' : '#f1f1ed';
+  for (let i=-700;i<700;i+=84) x.fillRect(i,-700,42,1400);
+  x.restore();
+  x.textAlign = 'center';
+  x.fillStyle = missing ? '#e3b3ac' : '#c9c9c2';
+  x.font = '800 250px Archivo, Arial, sans-serif';
+  x.fillText(String(panel), 315, 470);
+  const label = note || PANEL_LABELS[panel];
+  let size = 44;
+  x.font = '700 ' + size + 'px Archivo, Arial, sans-serif';
+  while (x.measureText(label).width > 560 && size > 24){
+    size -= 2; x.font = '700 ' + size + 'px Archivo, Arial, sans-serif';
+  }
+  x.fillStyle = missing ? '#8c3a32' : '#55585e';
+  x.fillText(label, 315, 565);
+  x.font = '34px "IBM Plex Mono", monospace';
+  x.fillStyle = missing ? '#b07a72' : '#8a8d92';
+  x.fillText('210 × 297 mm', 315, 625);
+  const info = placeholderInfo[panel];
+  setPanelImage(panel, cv.toDataURL('image/png'));
+  placeholderInfo[panel] = info;   // setPanelImage kasuje wpis — przywracamy
+}
+[1,2,3,4].forEach(p => setPlaceholder(p,false));
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => {
+  Object.keys(placeholderInfo).forEach(p => {
+    const info = placeholderInfo[p];
+    if (info) setPlaceholder(+p, info.missing, info.note);
+  });
+});
+
+/* ---------------- geometria / rama produktu (mm) ---------------- */
+function panelWidthPx(){ return leafAEl.offsetWidth || 260; }
+/* Rama frontalna produktu: zero w lewym górnym rogu formatu netto,
+   skala px/mm przy bieżącym zoomie (bez perspektywy i obrotu sceny). */
+function productFrame(){
+  const pw = panelWidthPx(), ph = pw * 1.4142;
+  const extA = pw * Math.cos(state.a * Math.PI/180);
+  const extB = pw * Math.cos(state.b * Math.PI/180);
+  const minX = Math.min(0, extA, extB), maxX = Math.max(0, extA, extB);
+  const center = (minX + maxX) / 2;
+  const stageW = stageEl.clientWidth, stageH = stageEl.clientHeight;
+  return {
+    pw, ph, minX, maxX, center, stageW, stageH,
+    scale: pw * state.zoom / 210,
+    originX: stageW/2 + (minX - center) * state.zoom,
+    originY: stageH/2 - ph * state.zoom / 2,
+    widthMm: (maxX - minX) / pw * 210,
+    heightMm: 297,
+  };
+}
+const near = (v,t) => Math.abs(v-t) < 4;
+function stableState(){
+  if (near(state.a,0) && near(state.b,0)) return 'closed';
+  if (near(state.a,-180) && near(state.b,0)) return 'open';
+  if (near(state.a,-180) && near(state.b,-180)) return 'back';
+  if (near(state.a,0) && near(state.b,180)) return 'spread';
+  return null;
+}
+
+/* ---------------- zagięcie kartki (page curl) ---------------- */
+const shadeFor = ang => clamp(0.34 - 0.34*Math.cos((ang + state.orbitY) * Math.PI/180), 0, 0.55);
+const bendEnvelope = angle => Math.pow(Math.sin(Math.PI * clamp(Math.abs(angle)/180, 0, 1)), 0.55);
+
+function updateLeaf(leaf, pw, ph){
+  const angle = state[leaf.key];
+  const env = bendEnvelope(angle);
+  if (env < 0.004){
+    if (!leaf.flat){
+      leaf.segs.forEach(s => {
+        s.el.style.transform = 'none';
+        s.el.style.removeProperty('--shf');
+        s.el.style.removeProperty('--shb');
+      });
+      leaf.flat = true;
+    }
+    leaf.el.style.setProperty('--shf', shadeFor(angle).toFixed(3));
+    leaf.el.style.setProperty('--shb', shadeFor(angle + 180).toFixed(3));
+    return;
+  }
+  leaf.flat = false;
+  const bend = leaf.dirSmooth * 62 * env;      // kąt lokalny przy wolnej krawędzi/rogu [°]
+  const segW = pw / COLS, segH = ph / ROWS;
+  const wRow = [];
+  for (let r=0;r<ROWS;r++){
+    const v = (r + .5) / ROWS;
+    wRow.push(0.42 + 0.58 * Math.exp(-Math.pow(v - leaf.grabV, 2) / 0.16));
+  }
+  // całkowanie krzywej kartki wzdłuż szerokości, osobno dla każdego wiersza
+  const rowsData = [];
+  for (let r=0;r<ROWS;r++){
+    let x = 0, z = 0; const arr = [];
+    for (let c=0;c<COLS;c++){
+      const u = (c + .5) / COLS;
+      const g = Math.pow(u, 1.55) * wRow[r];
+      const alpha = bend * g, rad = alpha * Math.PI/180;
+      arr.push({cx:x + segW/2*Math.cos(rad), cz:z - segW/2*Math.sin(rad), alpha, u, g});
+      x += segW * Math.cos(rad); z -= segW * Math.sin(rad);
+    }
+    rowsData.push(arr);
+  }
+  const dirY = (0.5 - leaf.grabV) * 2;        // dolny róg unosi się w górę, górny opada
+  const lift = env * 0.085 * ph;
+  for (const s of leaf.segs){
+    const d = rowsData[s.r][s.c];
+    const dx = d.cx - (s.c + .5) * segW;
+    const dy = dirY * lift * Math.pow(d.u, 2.2) * wRow[s.r];
+    const rUp = Math.max(0, s.r-1), rDn = Math.min(ROWS-1, s.r+1);
+    const dzdy = (rowsData[rDn][s.c].cz - rowsData[rUp][s.c].cz) / ((rDn - rUp) * segH);
+    const rotX = clamp(Math.atan(dzdy) * 180/Math.PI, -35, 35);
+    const rotZ = Math.atan(dirY * lift * wRow[s.r] * 2.2 * Math.pow(d.u, 1.2) / pw) * 180/Math.PI;
+    s.el.style.transform = 'translate3d(' + dx.toFixed(2) + 'px,' + dy.toFixed(2) + 'px,' + d.cz.toFixed(2) +
+      'px) rotateY(' + d.alpha.toFixed(2) + 'deg) rotateX(' + rotX.toFixed(2) + 'deg) rotateZ(' + rotZ.toFixed(2) + 'deg)';
+    const crease = 0.09 * env * d.g;
+    s.el.style.setProperty('--shf', clamp(shadeFor(angle + d.alpha) + (leaf.dirSmooth < 0 ? crease : 0), 0, .62).toFixed(3));
+    s.el.style.setProperty('--shb', clamp(shadeFor(angle + d.alpha + 180) + (leaf.dirSmooth > 0 ? crease : 0), 0, .62).toFixed(3));
+  }
+}
+
+/* ---------------- render sceny ---------------- */
+let pageDrag = null, dragMode = null, cursorPos = null;
+function render3D(){
+  const frame = productFrame();
+  const pw = frame.pw, ph = frame.ph;
+  // kierunek zagięcia podąża za kierunkiem ruchu liścia (płynnie przy zawracaniu)
+  [leaves.A, leaves.B].forEach(leaf => {
+    const ang = state[leaf.key], d = ang - leaf.prevAngle;
+    if (Math.abs(d) > 0.01){
+      leaf.dirTarget = Math.sign(d);
+      leaf.dirSmooth += (leaf.dirTarget - leaf.dirSmooth) * Math.min(1, Math.abs(d)/20);
+    }
+    leaf.prevAngle = ang;
+  });
+  bookWrap.style.transform =
+    'rotateX(' + state.orbitX + 'deg) rotateY(' + state.orbitY + 'deg) scale(' + state.zoom + ')';
+  bookEl.style.transform = 'translateX(' + (-frame.center) + 'px)';
+  leafAEl.style.transform = 'translateZ(2.2px) rotateY(' + state.a + 'deg)';
+  // po przekroczeniu połowy zamykania na stronę 4 liść tylny ląduje na wierzchu
+  leafBEl.style.transform = 'translateZ(' + (state.b < -90 ? 4.4 : 0) + 'px) rotateY(' + state.b + 'deg)';
+  updateLeaf(leaves.A, pw, ph);
+  updateLeaf(leaves.B, pw, ph);
+  const spread = (frame.maxX - frame.minX) / pw;
+  floorShadow.style.width = (pw * (0.9 + 0.75*spread) * state.zoom) + 'px';
+  floorShadow.style.opacity = String(clamp(0.95 - Math.abs(state.orbitX)/90, .35, .95));
+  // zagięty róg-podpowiedź i tekst podpowiedzi zależne od stanu
+  const st = stableState();
+  const showDogs = !!st && !state.playing && !state.measureMode && !pageDrag;
+  leaves.A.dogFront.classList.toggle('show', showDogs && st === 'closed');
+  leaves.A.dogBack.classList.toggle('show', showDogs && st === 'open');
+  leaves.B.dogFront.classList.toggle('show', showDogs && st === 'open');
+  leaves.B.dogBack.classList.toggle('show', showDogs && st === 'back');
+  const hint = state.measureMode
+    ? 'Pomiar na widoku frontalnym: przytrzymaj LPM i przeciągnij — puść, aby linia zniknęła · klik kółkiem lub Esc = wyjście'
+    : st === 'closed' ? 'Złap prawy róg okładki i przeciągnij w lewo · tło = obrót widoku'
+    : st === 'open' ? 'Złap prawy róg strony 3 i przeciągnij w lewo — zamkniesz na stronie 4'
+    : st === 'back' ? 'Zamknięta na stronie 4 · złap lewy róg i przeciągnij w prawo'
+    : st === 'spread' ? 'Rozkładówka zewnętrzna 4–1 · tło = obrót widoku'
+    : 'Przeciągnij tło, aby obrócić · kółko = zoom · klik kółkiem = pomiar';
+  if (hintEl.textContent !== hint) hintEl.textContent = hint;
+  if (!state.playing && !state.tween && !pageDrag){
+    $$('.preset').forEach(b => b.classList.toggle('active', b.dataset.preset === st));
+  }
+  // synchronizacja kontrolek
+  const openPct = clamp(-state.a / 180 * 100, 0, 100);
+  const slider = $('#openSlider');
+  if (document.activeElement !== slider) slider.value = openPct;
+  $('#openVal').textContent = Math.round(openPct) + '%';
+  const zs = $('#zoomSlider');
+  if (document.activeElement !== zs) zs.value = Math.round(state.zoom*100);
+  $('#zoomVal').textContent = Math.round(state.zoom*100) + '%';
+  drawRulers(frame);
+  updateMeasureOverlay(frame);
+}
+
+/* ---------------- miarki (mm, skala frontalna) ---------------- */
+let themeCache = null;
+function themeColors(){
+  if (!themeCache){
+    const cs = getComputedStyle(document.documentElement);
+    themeCache = {
+      surface: cs.getPropertyValue('--surface').trim() || '#fff',
+      muted: cs.getPropertyValue('--muted').trim() || '#666',
+      line: cs.getPropertyValue('--line').trim() || '#ccc',
+      accent: cs.getPropertyValue('--accent').trim() || '#0e6e8c',
+      ink: cs.getPropertyValue('--ink').trim() || '#111',
+    };
+  }
+  return themeCache;
+}
+if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)')
+  .addEventListener('change', () => { themeCache = null; render3D(); });
+
+function sizeCanvas(cv, w, h){
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.round(w * dpr), H = Math.round(h * dpr);
+  if (cv.width !== W || cv.height !== H){ cv.width = W; cv.height = H; }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return ctx;
+}
+function drawRulers(frame){
+  frame = frame || productFrame();
+  const showFold = state.rulers && frame.widthMm > 300;
+  if (showFold && Math.abs(state.orbitY) < 18){
+    foldGuide.style.display = 'block';
+    foldGuide.style.left = (frame.originX + 210 * frame.scale) + 'px';
+    foldGuide.style.top = frame.originY + 'px';
+    foldGuide.style.height = (297 * frame.scale) + 'px';
+  } else foldGuide.style.display = 'none';
+  if (!state.rulers) return;
+  const col = themeColors();
+  const scale = frame.scale;
+  const labelStep = scale >= 4.2 ? 10 : 50;
+  const drawMinor = scale >= 0.6;
+  /* pozioma */
+  {
+    const w = frame.stageW, h = 26;
+    const ctx = sizeCanvas(rulerH, w, h);
+    ctx.clearRect(0,0,w,h);
+    ctx.globalAlpha = .92; ctx.fillStyle = col.surface; ctx.fillRect(0,0,w,h);
+    ctx.globalAlpha = 1; ctx.fillStyle = col.line; ctx.fillRect(0,h-1,w,1);
+    const mm0 = Math.max(0, Math.floor(-frame.originX/scale));
+    const mm1 = Math.min(Math.round(frame.widthMm), Math.ceil((w - frame.originX)/scale));
+    ctx.font = '9px "IBM Plex Mono", monospace'; ctx.textAlign = 'center';
+    for (let mm=mm0; mm<=mm1; mm++){
+      const x = frame.originX + mm*scale;
+      const major = mm % 10 === 0, mid = mm % 5 === 0;
+      if (!major && !mid && !drawMinor) continue;
+      ctx.strokeStyle = major ? col.ink : col.muted;
+      ctx.globalAlpha = major ? .75 : .5;
+      ctx.beginPath(); ctx.moveTo(x+.5, h); ctx.lineTo(x+.5, h - (major ? 11 : mid ? 7 : 4)); ctx.stroke();
+      if (mm % labelStep === 0 && x > 40){
+        ctx.globalAlpha = .9; ctx.fillStyle = col.muted;
+        ctx.fillText(String(mm), clamp(x, 44, w-12), 11);
+      }
+    }
+    ctx.globalAlpha = 1;
+    if (showFold){
+      const fx = frame.originX + 210*scale;
+      ctx.strokeStyle = col.accent; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(fx, 0); ctx.lineTo(fx, h); ctx.stroke();
+      ctx.lineWidth = 1; ctx.fillStyle = col.accent;
+      ctx.beginPath(); ctx.moveTo(fx-4,0); ctx.lineTo(fx+4,0); ctx.lineTo(fx,6); ctx.closePath(); ctx.fill();
+      ctx.font = '700 8.5px "IBM Plex Mono", monospace'; ctx.textAlign = 'left';
+      const txt = 'skład 210', tw = ctx.measureText(txt).width;
+      ctx.globalAlpha = .92; ctx.fillStyle = col.surface;
+      ctx.fillRect(fx+3, 13, tw+6, 11); ctx.globalAlpha = 1;
+      ctx.fillStyle = col.accent; ctx.fillText(txt, fx+6, 21.5);
+    }
+    if (cursorPos){
+      const x = cursorPos.x;
+      ctx.strokeStyle = col.accent; ctx.beginPath();
+      ctx.moveTo(x+.5, 0); ctx.lineTo(x+.5, h); ctx.stroke();
+      const txt = fmt((x - frame.originX)/scale, 1);
+      ctx.font = '9px "IBM Plex Mono", monospace';
+      const tw = ctx.measureText(txt).width + 8;
+      const bx = clamp(x - tw/2, 36, w - tw - 2);
+      ctx.fillStyle = col.accent; ctx.fillRect(bx, 1, tw, 13);
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(txt, bx + tw/2, 10.5);
+    }
+  }
+  /* pionowa */
+  {
+    const w = 34, h = frame.stageH;
+    const ctx = sizeCanvas(rulerV, w, h);
+    ctx.clearRect(0,0,w,h);
+    ctx.globalAlpha = .92; ctx.fillStyle = col.surface; ctx.fillRect(0,0,w,h);
+    ctx.globalAlpha = 1; ctx.fillStyle = col.line; ctx.fillRect(w-1,0,1,h);
+    const mm0 = Math.max(0, Math.floor(-frame.originY/scale));
+    const mm1 = Math.min(297, Math.ceil((h - frame.originY)/scale));
+    ctx.font = '9px "IBM Plex Mono", monospace'; ctx.textAlign = 'right';
+    for (let mm=mm0; mm<=mm1; mm++){
+      const y = frame.originY + mm*scale;
+      const major = mm % 10 === 0, mid = mm % 5 === 0;
+      if (!major && !mid && !drawMinor) continue;
+      ctx.strokeStyle = major ? col.ink : col.muted;
+      ctx.globalAlpha = major ? .75 : .5;
+      ctx.beginPath(); ctx.moveTo(w, y+.5); ctx.lineTo(w - (major ? 11 : mid ? 7 : 4), y+.5); ctx.stroke();
+      if (mm % labelStep === 0 && y > 34){
+        ctx.globalAlpha = .9; ctx.fillStyle = col.muted;
+        ctx.fillText(String(mm), 20, y + 3);
+      }
+    }
+    ctx.globalAlpha = 1;
+    if (cursorPos){
+      const y = cursorPos.y;
+      ctx.strokeStyle = col.accent; ctx.beginPath();
+      ctx.moveTo(0, y+.5); ctx.lineTo(w, y+.5); ctx.stroke();
+      const txt = fmt((y - frame.originY)/scale, 1);
+      ctx.font = '8px "IBM Plex Mono", monospace';
+      const tw = Math.min(w - 2, ctx.measureText(txt).width + 6);
+      const by = clamp(y - 7, 28, h - 15);
+      ctx.fillStyle = col.accent; ctx.fillRect(1, by, tw, 13);
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(txt, 1 + tw/2, by + 9.5);
+    }
+  }
+}
+let rulerRaf = false;
+function queueRulers(){
+  if (rulerRaf) return; rulerRaf = true;
+  requestAnimationFrame(() => { rulerRaf = false; drawRulers(); });
+}
+
+/* ---------------- prostowanie widoku + narzędzie pomiarowe ----------------
+   Widok prosty = frontalny (orbitX/orbitY = 0), produkt wyśrodkowany
+   i dopasowany skalą do sceny z marginesem na miarki i etykietę.
+   Wtedy rama produktu pokrywa się z ekranem: 0 mm na miarce = lewa/
+   górna krawędź formatu netto, a pomiar przeciągnięciem jest dokładny. */
+let straightenTarget = null;   // cel trwającego prostowania (do domknięcia przy starcie pomiaru)
+function fitZoom(widthMm){
+  const frame = productFrame();
+  const margin = 46;           // miejsce na miarkę pionową/poziomą, podpowiedź i etykietę
+  const prodW = Math.max(1, widthMm) / 210 * frame.pw;
+  const zoom = Math.min((frame.stageW - 2*margin) / prodW,
+                        (frame.stageH - 2*margin) / frame.ph);
+  return clamp(zoom, .45, 1.9);
+}
+function straightenView(dur){
+  const target = {orbitX:0, orbitY:0, zoom:fitZoom(productFrame().widthMm)};
+  if (Math.abs(state.orbitX) < .05 && Math.abs(state.orbitY) < .05 &&
+      Math.abs(state.zoom - target.zoom) < .005){
+    straightenTarget = null;
+    Object.assign(state, target);
+    stopPlay(); state.tween = null;
+    render3D();
+    return;
+  }
+  straightenTarget = target;
+  tweenTo(target, dur || .75, 'out', () => { straightenTarget = null; });
+}
+$('#straightenBtn').addEventListener('click', () => straightenView());
+
+let measureDrag = false, measureRaw2 = null, measureDrawCache = '', measureLabelCache = '';
+function eventToMm(e){
+  const rect = stageEl.getBoundingClientRect();
+  const frame = productFrame();
+  return {
+    x: (e.clientX - rect.left - frame.originX) / frame.scale,
+    y: (e.clientY - rect.top - frame.originY) / frame.scale,
+  };
+}
+function applyMeasureSnap(shift){
+  if (!state.measure || !measureRaw2) return;
+  const p1 = state.measure.p1;
+  let dx = measureRaw2.x - p1.x, dy = measureRaw2.y - p1.y;
+  if (shift){ if (Math.abs(dx) >= Math.abs(dy)) dy = 0; else dx = 0; }
+  state.measure.p2 = {x:p1.x + dx, y:p1.y + dy};
+}
+function updateMeasureOverlay(frame){
+  frame = frame || productFrame();
+  const ctx = sizeCanvas(measureCanvas, frame.stageW, frame.stageH);
+  if (!state.measure){
+    if (measureDrawCache){ ctx.clearRect(0, 0, frame.stageW, frame.stageH); measureDrawCache = ''; }
+    measureLabel.style.display = 'none'; measureLabelCache = '';
+    return;
+  }
+  const {p1, p2} = state.measure;
+  const x1 = frame.originX + p1.x*frame.scale, y1 = frame.originY + p1.y*frame.scale;
+  const x2 = frame.originX + p2.x*frame.scale, y2 = frame.originY + p2.y*frame.scale;
+  const drawKey = [x1,y1,x2,y2,frame.stageW,frame.stageH].map(v => v.toFixed(1)).join(',');
+  if (drawKey !== measureDrawCache){
+    measureDrawCache = drawKey;
+    ctx.clearRect(0, 0, frame.stageW, frame.stageH);
+    ctx.lineCap = 'round';
+    const segment = (width, style, shadow) => {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      ctx.lineWidth = width; ctx.strokeStyle = style;
+      ctx.shadowColor = shadow ? 'rgba(0,0,0,.5)' : 'transparent';
+      ctx.shadowBlur = shadow ? 6 : 0;
+      ctx.stroke();
+    };
+    /* gruba magentowa linia z białą obwódką — widoczna także na ciemnej okładce */
+    segment(7.5, '#ffffff', true);
+    segment(3, '#e6007e', false);
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
+    [[x1,y1],[x2,y2]].forEach(pt => {
+      const [x, y] = pt;
+      /* krzyżyk celowniczy wokół końca linii */
+      [[0,-1],[0,1],[-1,0],[1,0]].forEach(d => {
+        ctx.beginPath();
+        ctx.moveTo(x + d[0]*8.5, y + d[1]*8.5);
+        ctx.lineTo(x + d[0]*13.5, y + d[1]*13.5);
+        ctx.lineWidth = 4.5; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x + d[0]*8.5, y + d[1]*8.5);
+        ctx.lineTo(x + d[0]*13.5, y + d[1]*13.5);
+        ctx.lineWidth = 2; ctx.strokeStyle = '#e6007e'; ctx.stroke();
+      });
+      ctx.beginPath();
+      ctx.arc(x, y, 6, 0, Math.PI*2);
+      ctx.fillStyle = '#ffffff'; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#e6007e'; ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, 1.6, 0, Math.PI*2);
+      ctx.fillStyle = '#e6007e'; ctx.fill();
+    });
+  }
+  const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+  const text = fmt(len) + ' mm';
+  if (text !== measureLabelCache){ measureLabel.textContent = text; measureLabelCache = text; }
+  measureLabel.style.display = 'block';
+  const lw = measureLabel.offsetWidth, lh = measureLabel.offsetHeight;
+  const midX = (x1+x2)/2, midY = (y1+y2)/2;
+  /* etykieta odsunięta prostopadle od linii, żeby jej nie zasłaniać */
+  const dxPx = x2-x1, dyPx = y2-y1, lenPx = Math.hypot(dxPx, dyPx);
+  let nx = 0, ny = -1;
+  if (lenPx > 1){ nx = -dyPx/lenPx; ny = dxPx/lenPx; if (ny > 0){ nx = -nx; ny = -ny; } }
+  const off = 24 + lh/2;
+  measureLabel.style.left = clamp(midX + nx*off - lw/2, 6, Math.max(6, frame.stageW - lw - 6)) + 'px';
+  measureLabel.style.top = clamp(midY + ny*off - lh/2, 6, Math.max(6, frame.stageH - lh - 6)) + 'px';
+}
+/* linia pomiarowa istnieje tylko, dopóki trzymany jest LPM —
+   każde zakończenie gestu czyści ją bez śladu */
+function clearMeasure(){
+  state.measure = null; measureDrag = false; measureRaw2 = null;
+  if (dragMode === 'measure') dragMode = null;
+  updateMeasureOverlay();
+}
+function setMeasureMode(on){
+  if (!on) clearMeasure();
+  state.measureMode = on;
+  stageEl.classList.toggle('measure-mode', on);
+  const btn = $('#measureBtn');
+  btn.classList.toggle('active', on);
+  btn.setAttribute('aria-pressed', String(on));
+  if (on) straightenView();   // pomiar tylko na widoku frontalnym — prostujemy automatycznie
+  else render3D();            // po wyłączeniu widok zostaje prosty; obrót znów przeciąganiem tła
+}
+$('#measureBtn').addEventListener('click', () => setMeasureMode(!state.measureMode));
+$('#rulersBtn').addEventListener('click', () => {
+  state.rulers = !state.rulers;
+  stageEl.classList.toggle('rulers-on', state.rulers);
+  const btn = $('#rulersBtn');
+  btn.classList.toggle('active', state.rulers);
+  btn.setAttribute('aria-pressed', String(state.rulers));
+  render3D();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && state.measureMode) setMeasureMode(false);
+  if (e.key === 'Shift' && measureDrag){ applyMeasureSnap(true); updateMeasureOverlay(); }
+});
+document.addEventListener('keyup', e => {
+  if (e.key === 'Shift' && measureDrag){ applyMeasureSnap(false); updateMeasureOverlay(); }
+});
+
+/* ---------------- animacja: tween / sekwencja ---------------- */
+const EASINGS = {
+  smooth: smooth,
+  out: t => 1 - Math.pow(1-t, 3),
+  spring: t => { const c1 = 1.2, c3 = c1 + 1; return 1 + c3*Math.pow(t-1,3) + c1*Math.pow(t-1,2); },
+};
+let lastTs = null, playPending = false;
+function rafLoop(ts){
+  if (lastTs == null) lastTs = ts;
+  const dt = Math.min(0.05, (ts - lastTs)/1000); lastTs = ts;
+  if (state.tween){
+    const tw = state.tween; tw.t += dt / tw.dur;
+    const k = (EASINGS[tw.ease] || smooth)(clamp(tw.t, 0, 1));
+    ['a','b','orbitX','orbitY','zoom'].forEach(key => { state[key] = lerp(tw.from[key], tw.to[key], k); });
+    if (tw.t >= 1){ state.tween = null; render3D(); if (tw.onDone) tw.onDone(); }
+    else render3D();
+  } else if (state.playing){
+    state.playT = (state.playT + dt) % SEQUENCE.total;
+    applySequence(state.playT);
+    render3D();
+  }
+  requestAnimationFrame(rafLoop);
+}
+function tweenTo(to, dur, ease, onDone){
+  stopPlay();
+  [leaves.A, leaves.B].forEach(leaf => {
+    if (to[leaf.key] != null && Math.abs(to[leaf.key] - state[leaf.key]) > 35)
+      leaf.dirSmooth = leaf.dirTarget = Math.sign(to[leaf.key] - state[leaf.key]);
+  });
+  state.tween = { t:0, dur: dur||1.15, ease: ease||'smooth', onDone: onDone||null,
+    from:{a:state.a,b:state.b,orbitX:state.orbitX,orbitY:state.orbitY,zoom:state.zoom},
+    to:Object.assign({a:state.a,b:state.b,orbitX:state.orbitX,orbitY:state.orbitY,zoom:state.zoom}, to) };
+}
+const PRESETS = {
+  closed:{a:0,    b:0,    orbitX:10, orbitY:-22},
+  open:  {a:-180, b:0,    orbitX:8,  orbitY:0},
+  back:  {a:-180, b:-180, orbitX:10, orbitY:22},
+  spread:{a:0,    b:180,  orbitX:8,  orbitY:0},
+};
+/* sekwencja: okładka -> środek 2–3 -> zamknięta na 4 -> środek -> okładka -> rozkładówka zewn. */
+const SEQUENCE = (() => {
+  const keys = [
+    {hold:1.2, move:2.0, v:{a:0,    b:0,    orbitX:10, orbitY:-22}},  // zamknięta (1)
+    {hold:1.6, move:2.0, v:{a:-180, b:0,    orbitX:8,  orbitY:0}},    // środek 2–3
+    {hold:1.4, move:1.9, v:{a:-180, b:-180, orbitX:10, orbitY:22}},   // zamknięta na 4
+    {hold:0.9, move:1.9, v:{a:-180, b:0,    orbitX:8,  orbitY:0}},    // znów środek
+    {hold:0.7, move:1.9, v:{a:0,    b:0,    orbitX:10, orbitY:-22}},  // okładka
+    {hold:1.4, move:1.9, v:{a:0,    b:180,  orbitX:8,  orbitY:0}},    // rozkładówka zewnętrzna
+  ];
+  let total = 0; keys.forEach(k => { k.start = total; total += k.hold + k.move; });
+  return {keys, total};
+})();
+function applySequence(t){
+  const keys = SEQUENCE.keys;
+  for (let i=0;i<keys.length;i++){
+    const k = keys[i], next = keys[(i+1)%keys.length];
+    const local = t - k.start;
+    if (local < 0 || local >= k.hold + k.move) continue;
+    if (local < k.hold) Object.assign(state, k.v);
+    else {
+      const p = smooth((local - k.hold) / k.move);
+      ['a','b','orbitX','orbitY'].forEach(key => { state[key] = lerp(k.v[key], next.v[key], p); });
+    }
+    return;
+  }
+}
+function stopPlay(){
+  playPending = false;
+  if (!state.playing) return;
+  state.playing = false;
+  $('#playBtn').textContent = '▶ Odtwórz animację';
+  $('#playBtn').classList.remove('active');
+}
+function startPlay(){
+  leaves.A.grabV = leaves.B.grabV = 1;
+  leaves.A.dirSmooth = leaves.B.dirSmooth = -1;
+  state.playing = true; state.playT = 0;
+  $('#playBtn').textContent = '❚❚ Pauza';
+  $('#playBtn').classList.add('active');
+  $$('.preset').forEach(b => b.classList.remove('active'));
+}
+$('#playBtn').addEventListener('click', () => {
+  if (state.measureMode) setMeasureMode(false);   // animacja obraca widok — pomiar kończymy
+  straightenTarget = null;
+  if (state.playing || playPending){ stopPlay(); state.tween = null; render3D(); return; }
+  if (stableState() === 'closed'){ state.tween = null; startPlay(); }
+  else {
+    playPending = true;
+    tweenTo(PRESETS.closed, 0.8, 'out', () => { if (playPending){ playPending = false; startPlay(); } });
+    playPending = true;   // tweenTo woła stopPlay — przywracamy flagę
+  }
+});
+$$('.preset').forEach(btn => btn.addEventListener('click', () => {
+  leaves.A.grabV = leaves.B.grabV = 1;
+  const preset = PRESETS[btn.dataset.preset];
+  if (state.measureMode){
+    /* w trybie pomiaru zmiana stanu zostaje frontalna i dopasowana skalą */
+    const widthMm = (btn.dataset.preset === 'open' || btn.dataset.preset === 'spread') ? 420 : 210;
+    const target = {a:preset.a, b:preset.b, orbitX:0, orbitY:0, zoom:fitZoom(widthMm)};
+    straightenTarget = target;
+    tweenTo(target, 1.1, 'out', () => { straightenTarget = null; });
+  } else {
+    straightenTarget = null;
+    tweenTo(preset, 1.35);
+  }
+}));
+$('#openSlider').addEventListener('input', e => {
+  if (state.measureMode && straightenTarget) Object.assign(state, straightenTarget);
+  straightenTarget = null;
+  const targetA = -parseFloat(e.target.value) * 1.8;
+  leaves.A.grabV = 1;
+  if (Math.abs(state.b) > 0.5){
+    // np. zamknięta na stronie 4: najpierw odwijamy liść tylny
+    tweenTo({a:targetA, b:0}, 0.55, 'out');
+  } else {
+    stopPlay(); state.tween = null;
+    state.a = targetA; state.b = 0;
+    render3D();
+  }
+});
+$('#zoomSlider').addEventListener('input', e => {
+  straightenTarget = null; state.tween = null;
+  state.zoom = parseFloat(e.target.value)/100; render3D();
+});
+$('#resetView').addEventListener('click', () => {
+  if (state.measureMode){ straightenView(.6); return; }
+  straightenTarget = null;
+  const orbitY = state.b < -90 ? 22 : state.a < -90 ? 0 : -22;
+  tweenTo({orbitX:10, orbitY, zoom:1}, .8, 'out');
+});
+
+/* ---------------- gesty: chwyt strony / orbit / pomiar / szczypanie ---------------- */
+const pointers = new Map(); let pinchDist = 0;
+function hitTestGrab(e){
+  if (state.measureMode) return null;
+  let oy = ((state.orbitY % 360) + 540) % 360 - 180;
+  if (Math.abs(oy) > 70) return null;
+  const frame = productFrame();
+  const rect = stageEl.getBoundingClientRect();
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  const cosY = Math.cos(state.orbitY * Math.PI/180);
+  const spineX = frame.stageW/2 + (0 - frame.center) * state.zoom * cosY;
+  const halfH = frame.ph/2 * state.zoom * Math.cos(state.orbitX * Math.PI/180);
+  if (y < frame.stageH/2 - halfH - 24 || y > frame.stageH/2 + halfH + 24) return null;
+  const zone = Math.max(56, frame.pw * state.zoom * 0.24);
+  const candidates = [];
+  const tryLeaf = leaf => {
+    const edgeX = frame.stageW/2 +
+      (frame.pw * Math.cos(state[leaf.key] * Math.PI/180) - frame.center) * state.zoom * cosY;
+    const inZone = edgeX >= spineX
+      ? (x >= edgeX - zone && x <= edgeX + 18)
+      : (x <= edgeX + zone && x >= edgeX - 18);
+    if (inZone) candidates.push({leaf, dist:Math.abs(x - edgeX)});
+  };
+  if (state.b > -25 && state.b < 25) tryLeaf(leaves.A);   // okładka / strona 2 na wierzchu
+  if (state.a < -155) tryLeaf(leaves.B);                  // strona 3 albo zamknięta na 4
+  if (!candidates.length) return null;
+  candidates.sort((p,q) => p.dist - q.dist);
+  const grabV = clamp((y - (frame.stageH/2 - halfH)) / (2*halfH), 0, 1);
+  return {leaf:candidates[0].leaf, grabV};
+}
+function settlePageDrag(){
+  if (!pageDrag) return;
+  const leaf = pageDrag.leaf;
+  const angle = state[leaf.key];
+  const now = performance.now();
+  const old = pageDrag.samples.find(s => now - s.t <= 130) || pageDrag.samples[0];
+  const vel = old && now > old.t ? (angle - old.angle) / ((now - old.t)/1000) : 0;
+  const projected = angle + vel * 0.16;                    // rzut prędkością (flick)
+  const target = projected < -90 ? -180 : 0;
+  const startEndpoint = pageDrag.startAngle < -90 ? -180 : 0;
+  const returning = target === startEndpoint;
+  const to = {}; to[leaf.key] = target;
+  if (!returning){                                          // kanoniczny widok nowego stanu
+    if (leaf === leaves.A && target === 0){ to.orbitX = 10; to.orbitY = -22; }
+    else if (leaf === leaves.B && target === -180){ to.orbitX = 10; to.orbitY = 22; }
+    else { to.orbitX = 8; to.orbitY = 0; }
+  }
+  const dist = Math.abs(target - angle);
+  pageDrag = null;
+  tweenTo(to, clamp(0.32 + dist/180 * 0.75, 0.35, 1.05),
+          returning ? 'spring' : 'out',
+          () => { leaf.grabV = 1; });
+}
+stageEl.addEventListener('pointerdown', e => {
+  if (e.button === 1){                                     // klik kółkiem = pomiar
+    e.preventDefault();
+    setMeasureMode(!state.measureMode);
+    return;
+  }
+  if (e.button != null && e.button > 0) return;
+  stageEl.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if (pointers.size === 2){
+    if (pageDrag) settlePageDrag();
+    clearMeasure();
+    dragMode = 'pinch';
+    const p = Array.from(pointers.values());
+    pinchDist = Math.hypot(p[0].x-p[1].x, p[0].y-p[1].y);
+    stopPlay(); state.tween = null; straightenTarget = null;
+    return;
+  }
+  stopPlay(); state.tween = null;
+  if (state.measureMode && straightenTarget){
+    /* pomiar rozpoczęty w trakcie prostowania: domykamy widok od razu,
+       żeby współrzędne od pierwszej klatki były frontalne */
+    Object.assign(state, straightenTarget);
+    straightenTarget = null;
+  } else straightenTarget = null;
+  if (state.measureMode){
+    dragMode = 'measure'; measureDrag = true;
+    const p = eventToMm(e);
+    state.measure = {p1:p, p2:{x:p.x, y:p.y}};
+    measureRaw2 = {x:p.x, y:p.y};
+    render3D();
+    return;
+  }
+  const grab = hitTestGrab(e);
+  if (grab){
+    dragMode = 'page';
+    const leaf = grab.leaf;
+    leaf.grabV = grab.grabV;
+    const startAngle = state[leaf.key];
+    leaf.dirSmooth = leaf.dirTarget = startAngle > -90 ? -1 : 1;
+    pageDrag = {leaf, pointerId:e.pointerId, startX:e.clientX, startAngle,
+                samples:[{t:performance.now(), angle:startAngle}]};
+    stageEl.style.cursor = 'grabbing';
+  } else {
+    dragMode = 'orbit';
+    stageEl.style.cursor = 'grabbing';
+  }
+});
+stageEl.addEventListener('pointermove', e => {
+  const rect = stageEl.getBoundingClientRect();
+  cursorPos = {x:e.clientX - rect.left, y:e.clientY - rect.top};
+  if (!pointers.has(e.pointerId)){
+    if (e.pointerType === 'mouse' || e.pointerType === 'pen')
+      stageEl.style.cursor = state.measureMode ? 'crosshair' : (hitTestGrab(e) ? 'grab' : 'move');
+    queueRulers();
+    return;
+  }
+  const prev = pointers.get(e.pointerId);
+  const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+  pointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if (dragMode === 'pinch' && pointers.size === 2){
+    const p = Array.from(pointers.values());
+    const d = Math.hypot(p[0].x-p[1].x, p[0].y-p[1].y);
+    if (pinchDist > 0) state.zoom = clamp(state.zoom * d/pinchDist, .45, 1.9);
+    pinchDist = d;
+  } else if (dragMode === 'page' && pageDrag && e.pointerId === pageDrag.pointerId){
+    const leaf = pageDrag.leaf;
+    const k = 180 / (panelWidthPx() * state.zoom * 1.05);   // przeciągnięcie o szerokość strony = pełny obrót
+    state[leaf.key] = clamp(pageDrag.startAngle + (e.clientX - pageDrag.startX) * k, -180, 0);
+    const frame = productFrame();
+    const halfH = frame.ph/2 * state.zoom * Math.cos(state.orbitX * Math.PI/180);
+    const v = clamp((cursorPos.y - (frame.stageH/2 - halfH)) / (2*halfH), 0, 1);
+    leaf.grabV += (v - leaf.grabV) * 0.12;                  // zagięcie podąża za ręką w pionie
+    const now = performance.now();
+    pageDrag.samples.push({t:now, angle:state[leaf.key]});
+    while (pageDrag.samples.length > 2 && now - pageDrag.samples[0].t > 160) pageDrag.samples.shift();
+  } else if (dragMode === 'measure' && measureDrag){
+    measureRaw2 = eventToMm(e);
+    applyMeasureSnap(e.shiftKey);
+  } else if (dragMode === 'orbit'){
+    state.orbitY += dx * 0.45;
+    state.orbitX = clamp(state.orbitX - dy * 0.35, -55, 65);
+  }
+  render3D();
+});
+function endPointer(e){
+  const wasPage = dragMode === 'page' && pageDrag && e.pointerId === pageDrag.pointerId;
+  pointers.delete(e.pointerId);
+  if (dragMode === 'pinch' && pointers.size < 2){ dragMode = null; pinchDist = 0; }
+  if (wasPage){ dragMode = null; settlePageDrag(); }
+  if (dragMode === 'measure' || measureDrag) clearMeasure();  // puszczenie LPM = linia znika
+  if (!pointers.size) stageEl.style.cursor = state.measureMode ? 'crosshair' : 'move';
+}
+stageEl.addEventListener('pointerup', endPointer);
+stageEl.addEventListener('pointercancel', endPointer);
+/* zwolnienie poza sceną / utrata fokusu też nie mogą zostawić linii */
+window.addEventListener('pointerup', () => { if (measureDrag) clearMeasure(); });
+window.addEventListener('pointercancel', () => { if (measureDrag) clearMeasure(); });
+window.addEventListener('blur', () => { if (measureDrag || state.measure) clearMeasure(); });
+stageEl.addEventListener('pointerleave', () => { cursorPos = null; queueRulers(); });
+stageEl.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });
+stageEl.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
+stageEl.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (state.measureMode && straightenTarget) Object.assign(state, straightenTarget);
+  straightenTarget = null; state.tween = null;
+  state.zoom = clamp(state.zoom * (e.deltaY < 0 ? 1.07 : 0.935), .45, 1.9);
+  render3D();
+}, {passive:false});
+window.addEventListener('resize', render3D);
+render3D();
+requestAnimationFrame(rafLoop);
+
+/* ============================================================
+   Parser surowego PDF (słowniki obiektów, strumienie treści,
+   obrazy, fonty, boxy). Bez bibliotek — tylko DecompressionStream.
+   ============================================================ */
+function bytesToLatin1(bytes){
+  let out = '';
+  const CH = 32768;
+  for (let i=0;i<bytes.length;i+=CH) out += String.fromCharCode.apply(null, bytes.subarray(i, i+CH));
+  return out;
+}
+async function inflate(bytes){
+  // pako: strumieniowo, ignoruje ewentualne bajty za końcem strumienia zlib
+  // (np. EOL wliczony w /Length przez Photoshopa — DecompressionStream wtedy odmawia)
+  if (typeof pako !== 'undefined'){
+    for (const rawMode of [false, true]){
+      try{
+        const inf = new pako.Inflate(rawMode ? {raw:true} : {});
+        const chunks = []; let total = 0;
+        inf.onData = chunk => { chunks.push(chunk); total += chunk.length; };
+        const CH = 262144;
+        for (let i=0;i<bytes.length && !inf.ended;i+=CH)
+          inf.push(bytes.subarray(i, Math.min(bytes.length, i+CH)), i+CH >= bytes.length);
+        if (inf.err || !total) continue;
+        const out = new Uint8Array(total); let off = 0;
+        for (const c of chunks){ out.set(c, off); off += c.length; }
+        return out;
+      }catch(e){ /* próbuj tryb raw */ }
+    }
+  }
+  if (typeof DecompressionStream !== 'undefined'){
+    for (const format of ['deflate','deflate-raw']){
+      for (let trim=0; trim<=2; trim++){
+        try{
+          const data = trim ? bytes.subarray(0, bytes.length-trim) : bytes;
+          const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream(format));
+          return new Uint8Array(await new Response(stream).arrayBuffer());
+        }catch(e){ /* następna próba */ }
+      }
+    }
+  }
+  throw new Error('nie udało się rozpakować strumienia FlateDecode');
+}
+
+async function parseRawPdf(bytes){
+  const text = bytesToLatin1(bytes);
+  const versionMatch = text.slice(0, 32).match(/%PDF-(\d+\.\d+)/);
+  // obiekty liczbowe (m.in. pośrednie /Length)
+  const numericObjects = new Map();
+  let m, yieldAt = performance.now();
+  const numRe = /(\d+)\s+\d+\s+obj\s*(-?\d+(?:\.\d+)?)\s*endobj/g;
+  while ((m = numRe.exec(text)) !== null){
+    numericObjects.set(+m[1], parseFloat(m[2]));
+    if (performance.now() - yieldAt > 60){ await yieldToBrowser(); yieldAt = performance.now(); }
+  }
+
+  const objects = new Map();   // num -> {dict, streamStart, streamEnd}
+  const objRe = /(?:^|[\r\n])(\d+)\s+(\d+)\s+obj\b/g;
+  while ((m = objRe.exec(text)) !== null){
+    if (performance.now() - yieldAt > 60){ await yieldToBrowser(); yieldAt = performance.now(); }
+    const num = +m[1];
+    const bodyStart = m.index + m[0].length;
+    const endobjIdx = text.indexOf('endobj', bodyStart);
+    if (endobjIdx < 0) continue;
+    // strumień tylko, jeśli zaczyna się niedługo po słowniku obiektu
+    const streamMatch = /\bstream(\r\n|\r|\n)/.exec(text.slice(bodyStart, Math.min(endobjIdx, bodyStart + 30000)));
+    if (streamMatch){
+      const dict = text.slice(bodyStart, bodyStart + streamMatch.index);
+      const dataStart = bodyStart + streamMatch.index + streamMatch[0].length;
+      let length = null;
+      const lenRef = dict.match(/\/Length\s+(\d+)\s+\d+\s+R/);
+      const lenDirect = dict.match(/\/Length\s+(\d+)(?!\s+\d+\s+R)/);
+      if (lenRef && numericObjects.has(+lenRef[1])) length = numericObjects.get(+lenRef[1]);
+      else if (lenDirect) length = +lenDirect[1];
+      let dataEnd;
+      if (length != null && dataStart + length <= bytes.length) dataEnd = dataStart + length;
+      else {
+        const es = text.indexOf('endstream', dataStart);
+        dataEnd = es < 0 ? endobjIdx : es;
+        // utnij końcowy EOL przed endstream
+        while (dataEnd > dataStart && (text[dataEnd-1] === '\n' || text[dataEnd-1] === '\r')) dataEnd--;
+      }
+      objects.set(num, {dict, streamStart:dataStart, streamEnd:dataEnd});
+      objRe.lastIndex = Math.max(objRe.lastIndex, dataEnd);   // nie skanuj binarnego strumienia
+    } else {
+      objects.set(num, {dict:text.slice(bodyStart, endobjIdx), streamStart:-1, streamEnd:-1});
+    }
+  }
+  const trailerEncrypt = /\/Encrypt\s+\d+\s+\d+\s+R/.test(text.slice(Math.max(0, text.length - 200000)));
+  return {text, bytes, objects, version: versionMatch ? versionMatch[1] : null, encrypted: trailerEncrypt};
+}
+
+/* obiekty skompresowane w /ObjStm (PDF 1.5+) */
+async function expandObjectStreams(raw){
+  let yieldAt = performance.now();
+  for (const [num, obj] of Array.from(raw.objects.entries())){
+    if (performance.now() - yieldAt > 60){ await yieldToBrowser(); yieldAt = performance.now(); }
+    if (!/\/Type\s*\/ObjStm\b/.test(obj.dict) || obj.streamStart < 0) continue;
+    try{
+      const data = await inflate(raw.bytes.subarray(obj.streamStart, obj.streamEnd));
+      const s = bytesToLatin1(data);
+      const n = +(obj.dict.match(/\/N\s+(\d+)/)||[])[1];
+      const first = +(obj.dict.match(/\/First\s+(\d+)/)||[])[1];
+      if (!n || !first) continue;
+      const header = s.slice(0, first).trim().split(/\s+/).map(Number);
+      for (let i=0;i<n;i++){
+        const objNum = header[i*2], off = header[i*2+1];
+        const end = (i+1 < n) ? first + header[(i+1)*2+1] : s.length;
+        if (!raw.objects.has(objNum))
+          raw.objects.set(objNum, {dict:s.slice(first+off, end), streamStart:-1, streamEnd:-1, embedded:true});
+      }
+    }catch(e){ /* zostaw — raport powie „nie zmierzono” */ }
+  }
+}
+
+/* --- pomocnicy słowników --- */
+function dictName(dict, key){
+  const m = dict.match(new RegExp('/' + key + '\\s*/([^\\s/<>\\[\\]()]+)'));
+  return m ? m[1] : null;
+}
+function dictRef(dict, key){
+  const m = dict.match(new RegExp('/' + key + '\\s+(\\d+)\\s+\\d+\\s+R'));
+  return m ? +m[1] : null;
+}
+function dictNum(dict, key){
+  const m = dict.match(new RegExp('/' + key + '\\s+(-?\\d+(?:\\.\\d+)?)'));
+  return m ? parseFloat(m[1]) : null;
+}
+function dictBox(dict, key){
+  const m = dict.match(new RegExp('/' + key + '\\s*\\[\\s*([\\d.\\-\\s]+)\\]'));
+  if (!m) return null;
+  const v = m[1].trim().split(/\s+/).map(Number);
+  return v.length === 4 && v.every(isFinite) ? v : null;
+}
+function resolveDict(raw, ref){
+  const o = ref != null ? raw.objects.get(ref) : null;
+  return o ? o.dict : null;
+}
+/* słownik zasobów strony: /Resources może być inline albo pośredni */
+function resourcesDict(raw, pageDict){
+  const inline = pageDict.match(/\/Resources\s*(<<[\s\S]*)/);
+  const ref = dictRef(pageDict, 'Resources');
+  if (ref != null) return resolveDict(raw, ref) || '';
+  return inline ? inline[1] : pageDict;
+}
+/* mapa nazwa -> numer obiektu z pod-słownika zasobów (/XObject, /ExtGState, /ColorSpace) */
+function resourceMap(raw, resDict, key){
+  const map = new Map();
+  if (!resDict) return map;
+  let sub = null;
+  const ref = dictRef(resDict, key);
+  if (ref != null) sub = resolveDict(raw, ref);
+  if (!sub){
+    const m = resDict.match(new RegExp('/' + key + '\\s*<<([\\s\\S]*?)>>'));
+    if (m) sub = m[1];
+  }
+  if (!sub) return map;
+  const re = /\/([^\s/<>[\]()]+)\s+(\d+)\s+\d+\s+R/g; let mm;
+  while ((mm = re.exec(sub)) !== null) map.set(mm[1], +mm[2]);
+  // wpisy inline (np. /ColorSpace << /Cs1 [/ICCBased 5 0 R] >>)
+  const reInline = /\/([^\s/<>[\]()]+)\s*(\[[^\]]*\])/g;
+  while ((mm = reInline.exec(sub)) !== null) if (!map.has(mm[1])) map.set(mm[1], mm[2]);
+  return map;
+}
+
+/* kolejność stron wg drzewa /Pages, z dziedziczeniem boxów i zasobów */
+function orderedPages(raw){
+  const pages = [];
+  let catalogPagesRef = null;
+  for (const [, obj] of raw.objects){
+    if (/\/Type\s*\/Catalog\b/.test(obj.dict)){ catalogPagesRef = dictRef(obj.dict, 'Pages'); break; }
+  }
+  const visit = (ref, inherited, depth) => {
+    if (ref == null || depth > 12) return;
+    const obj = raw.objects.get(ref); if (!obj) return;
+    const dict = obj.dict;
+    const inh = Object.assign({}, inherited);
+    ['MediaBox','CropBox','TrimBox','BleedBox'].forEach(k => {
+      const b = dictBox(dict, k); if (b) inh[k] = b;
+    });
+    if (/\/Resources\b/.test(dict)) inh.resourcesFrom = dict;
+    if (/\/Type\s*\/Page\b/.test(dict) && !/\/Type\s*\/Pages\b/.test(dict)){
+      pages.push({ref, dict, boxes:{
+        MediaBox: dictBox(dict,'MediaBox') || inh.MediaBox || null,
+        CropBox: dictBox(dict,'CropBox') || inh.CropBox || null,
+        TrimBox: dictBox(dict,'TrimBox') || inh.TrimBox || null,
+        BleedBox: dictBox(dict,'BleedBox') || inh.BleedBox || null,
+      }, resourcesFrom: /\/Resources\b/.test(dict) ? dict : (inh.resourcesFrom || dict)});
+      return;
+    }
+    const kids = dict.match(/\/Kids\s*\[([\s\S]*?)\]/);
+    if (kids){
+      const re = /(\d+)\s+\d+\s+R/g; let mm;
+      while ((mm = re.exec(kids[1])) !== null) visit(+mm[1], inh, depth+1);
+    }
+  };
+  if (catalogPagesRef != null) visit(catalogPagesRef, {}, 0);
+  if (!pages.length){
+    for (const [ref, obj] of raw.objects){
+      if (/\/Type\s*\/Page\b/.test(obj.dict) && !/\/Type\s*\/Pages\b/.test(obj.dict))
+        pages.push({ref, dict:obj.dict, boxes:{
+          MediaBox:dictBox(obj.dict,'MediaBox'), CropBox:dictBox(obj.dict,'CropBox'),
+          TrimBox:dictBox(obj.dict,'TrimBox'), BleedBox:dictBox(obj.dict,'BleedBox')},
+          resourcesFrom:obj.dict});
+    }
+  }
+  return pages;
+}
+
+/* opis przestrzeni barw obrazu / koloru */
+function describeColorSpace(raw, dict){
+  const m = dict.match(/\/ColorSpace\s*(\/[^\s/<>[\]()]+|\[[^\]]*\]|\d+\s+\d+\s+R)/);
+  if (!m) return {label:'nie określono', kind:'unknown', components:null};
+  const v = m[1].trim();
+  if (v.startsWith('/')){
+    const name = v.slice(1);
+    const kinds = {DeviceCMYK:'cmyk', DeviceRGB:'rgb', DeviceGray:'gray', Pattern:'pattern'};
+    return {label:name, kind:kinds[name]||'other', components:{DeviceCMYK:4,DeviceRGB:3,DeviceGray:1}[name]||null};
+  }
+  if (/^\d/.test(v)){
+    const ref = +v.split(/\s+/)[0];
+    const target = resolveDict(raw, ref);
+    return target ? describeColorSpace(raw, '/ColorSpace ' + target.trim()) : {label:'pośrednia', kind:'unknown', components:null};
+  }
+  // tablica: [/ICCBased ref] [/Separation /Nazwa ...] [/DeviceN [...]] [/CalRGB ...] [/Lab ...]
+  const base = (v.match(/\[\s*\/([^\s/<>[\]()]+)/)||[])[1] || 'tablica';
+  if (base === 'ICCBased'){
+    const refM = v.match(/(\d+)\s+\d+\s+R/);
+    const iccDict = refM ? resolveDict(raw, +refM[1]) : null;
+    const n = iccDict ? dictNum(iccDict, 'N') : null;
+    const alt = iccDict ? dictName(iccDict, 'Alternate') : null;
+    const kind = n === 4 ? 'cmyk' : n === 3 ? 'rgb' : n === 1 ? 'gray' : 'other';
+    return {label:'ICCBased' + (n?(' ('+n+' skł.'+(alt?', alt. '+alt:'')+')'):''), kind, components:n, icc:true};
+  }
+  if (base === 'Separation'){
+    const spot = (v.match(/\/Separation\s*\/([^\s/<>[\]()]+)/)||[])[1] || '';
+    return {label:'Separation (spot: '+decodePdfName(spot)+')', kind:'spot', components:1};
+  }
+  if (base === 'DeviceN'){
+    const names = (v.match(/\[([^\]]*)\]/g)||[])[1] || '';
+    const count = (names.match(/\//g)||[]).length;
+    return {label:'DeviceN ('+count+' skł.)', kind:'spot', components:count||null};
+  }
+  if (base === 'CalRGB' || base === 'Lab') return {label:base, kind:'rgb', components:3};
+  if (base === 'CalGray') return {label:base, kind:'gray', components:1};
+  if (base === 'Indexed' || base === 'I') return {label:'Indexed', kind:'indexed', components:1};
+  return {label:base, kind:'other', components:null};
+}
+function decodePdfName(s){
+  return s.replace(/#([0-9A-Fa-f]{2})/g, (_,h) => String.fromCharCode(parseInt(h,16)));
+}
+
+/* --- strumień treści: tokenizacja i interpretacja operatorów --- */
+async function tokenizeContent(s){
+  const tokens = []; let i = 0; const n = s.length;
+  let yieldAt = performance.now(), yieldPos = 0;
+  while (i < n){
+    if (i - yieldPos > 262144 && performance.now() - yieldAt > 60){
+      await yieldToBrowser(); yieldAt = performance.now(); yieldPos = i;
+    }
+    const c = s[i];
+    if (c === '%'){ while (i < n && s[i] !== '\n' && s[i] !== '\r') i++; continue; }
+    if (/\s/.test(c)){ i++; continue; }
+    if (c === '('){
+      let depth = 1, j = i+1, out = '';
+      while (j < n && depth > 0){
+        const ch = s[j];
+        if (ch === '\\'){
+          const oct = s.slice(j+1, j+4);
+          if (/^[0-7]{1,3}$/.test(oct) && /^[0-7]/.test(oct)){ out += String.fromCharCode(parseInt(oct,8)); j += 1 + oct.replace(/[^0-7].*$/,'').length; }
+          else { out += s[j+1] || ''; j += 2; }
+          continue;
+        }
+        if (ch === '(') depth++;
+        if (ch === ')'){ depth--; if (!depth){ j++; break; } }
+        out += ch; j++;
+      }
+      tokens.push({t:'str', v:out}); i = j; continue;
+    }
+    if (c === '<' && s[i+1] !== '<'){
+      const j = s.indexOf('>', i);
+      tokens.push({t:'str', hex:true, v:s.slice(i+1, j<0?n:j)}); i = (j<0?n:j+1); continue;
+    }
+    if (c === '<' && s[i+1] === '<'){ tokens.push({t:'op', v:'<<'}); i += 2; continue; }
+    if (c === '>' && s[i+1] === '>'){ tokens.push({t:'op', v:'>>'}); i += 2; continue; }
+    if (c === '['){ tokens.push({t:'lb'}); i++; continue; }
+    if (c === ']'){ tokens.push({t:'rb'}); i++; continue; }
+    if (c === '/'){
+      let j = i+1; while (j < n && !/[\s/<>[\](){}%]/.test(s[j])) j++;
+      tokens.push({t:'name', v:decodePdfName(s.slice(i+1, j))}); i = j; continue;
+    }
+    let j = i; while (j < n && !/[\s/<>[\](){}%]/.test(s[j])) j++;
+    const word = s.slice(i, j);
+    if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(word)) tokens.push({t:'num', v:parseFloat(word)});
+    else if (word) tokens.push({t:'op', v:word});
+    i = Math.max(j, i+1);
+  }
+  return tokens;
+}
+/* macierze [a b c d e f]: x' = a*x + c*y + e ; y' = b*x + d*y + f */
+const matMul = (outer, inner) => [   // outer(inner(p))
+  outer[0]*inner[0] + outer[2]*inner[1],
+  outer[1]*inner[0] + outer[3]*inner[1],
+  outer[0]*inner[2] + outer[2]*inner[3],
+  outer[1]*inner[2] + outer[3]*inner[3],
+  outer[0]*inner[4] + outer[2]*inner[5] + outer[4],
+  outer[1]*inner[4] + outer[3]*inner[5] + outer[5],
+];
+const matVecLen = (m, x, y) => Math.hypot(m[0]*x + m[2]*y, m[1]*x + m[3]*y);
+
+async function getStreamText(raw, obj){
+  if (!obj || obj.streamStart < 0) return null;
+  const bytes = raw.bytes.subarray(obj.streamStart, obj.streamEnd);
+  if (/\/FlateDecode\b/.test(obj.dict) || !/\/Filter\b/.test(obj.dict)){
+    try { return bytesToLatin1(await inflate(bytes)); }
+    catch(e){ return /\/Filter\b/.test(obj.dict) ? null : bytesToLatin1(bytes); }
+  }
+  return null;   // inny filtr — nie zgadujemy
+}
+
+/* Interpretuje strumień treści strony; zbiera umieszczenia obrazów i zdarzenia tekstowe. */
+async function interpretContent(raw, page, pageIndex, collector, depth){
+  depth = depth || 0;
+  const resDict = resourcesDict(raw, page.resourcesFrom || page.dict);
+  const xobjects = resourceMap(raw, resDict, 'XObject');
+  const colorSpaces = resourceMap(raw, resDict, 'ColorSpace');
+  const fontResources = resourceMap(raw, resDict, 'Font');
+  let contentRefs = [];
+  const contentsArr = page.dict.match(/\/Contents\s*\[([\s\S]*?)\]/);
+  const contentsRef = dictRef(page.dict, 'Contents');
+  if (contentsArr){ const re=/(\d+)\s+\d+\s+R/g; let mm; while((mm=re.exec(contentsArr[1]))!==null) contentRefs.push(+mm[1]); }
+  else if (contentsRef != null) contentRefs = [contentsRef];
+
+  for (const ref of contentRefs){
+    const text = await getStreamText(raw, raw.objects.get(ref));
+    if (text == null){ collector.unreadableStreams++; continue; }
+    await runOperators(raw, text, {
+      pageIndex, xobjects, colorSpaces, fontResources, collector, depth,
+      ctm:[1,0,0,1,0,0], resourcesFrom: page.resourcesFrom || page.dict,
+    });
+  }
+}
+
+async function runOperators(raw, text, ctx){
+  const tokens = await tokenizeContent(text);
+  const stack = [];
+  let gs = { ctm: ctx.ctm.slice(), fill:{space:'DeviceGray', comps:[0]}, stroke:{space:'DeviceGray', comps:[0]},
+             fontSize:0, fontName:null, tr:0 };
+  const gsStack = [];
+  let textMatrix = [1,0,0,1,0,0];
+  const nums = k => stack.slice(-k).map(t => t.v);
+  const recordText = byteCount => {
+    // fonty Type0 (CID) kodują znak na 2 bajtach, proste na 1
+    let bytesPerChar = 1;
+    const fRef = ctx.fontResources && gs.fontName ? ctx.fontResources.get(gs.fontName) : null;
+    const fDict = typeof fRef === 'number' ? resolveDict(raw, fRef) : null;
+    if (fDict && dictName(fDict,'Subtype') === 'Type0') bytesPerChar = 2;
+    const chars = Math.max(1, Math.round(byteCount / bytesPerChar));
+    if (!byteCount || gs.tr === 7 || gs.tr === 3) { if (byteCount) ctx.collector.invisibleTextChars += chars; return; }
+    // efektywny rozmiar: fontSize przez Tm i CTM
+    const m = matMul(gs.ctm, textMatrix);
+    const sizePt = matVecLen(m, 0, gs.fontSize || 0);
+    ctx.collector.textEvents.push({
+      page: ctx.pageIndex, sizePt, chars,
+      fillSpace: gs.fill.space, fillComps: gs.fill.comps.slice(),
+      fontName: gs.fontName,
+    });
+  };
+  let yieldAt = performance.now();
+  for (let ti=0; ti<tokens.length; ti++){
+    const tok = tokens[ti];
+    if ((ti & 0xFFF) === 0 && performance.now() - yieldAt > 60){
+      await yieldToBrowser(); yieldAt = performance.now();
+    }
+    if (tok.t !== 'op'){ stack.push(tok); continue; }
+    const op = tok.v;
+    try{
+      switch(op){
+        case 'q': gsStack.push(JSON.parse(JSON.stringify(gs))); break;
+        case 'Q': if (gsStack.length) gs = gsStack.pop(); break;
+        case 'cm': { const v = nums(6); if (v.length===6) gs.ctm = matMul(gs.ctm, v); break; }
+        case 'BT': textMatrix = [1,0,0,1,0,0]; break;
+        case 'Tm': { const v = nums(6); if (v.length===6) textMatrix = v; break; }
+        case 'Td': case 'TD': {
+          const v = nums(2);
+          if (v.length===2) textMatrix = matMul(textMatrix, [1,0,0,1,v[0],v[1]]);
+          break; }
+        case 'Tf': {
+          const nameTok = stack[stack.length-2], sizeTok = stack[stack.length-1];
+          if (nameTok && nameTok.t==='name') gs.fontName = nameTok.v;
+          if (sizeTok && sizeTok.t==='num') gs.fontSize = sizeTok.v;
+          break; }
+        case 'Tr': { const v = nums(1); if (v.length) gs.tr = v[0]; break; }
+        case 'Tj': case "'": case '"': {
+          const sTok = stack[stack.length-1];
+          recordText(sTok && sTok.t==='str' ? (sTok.hex ? sTok.v.replace(/\s/g,'').length/2 : sTok.v.length) || 1 : 1);
+          break; }
+        case 'TJ': {
+          let chars = 0;
+          for (let i=stack.length-1;i>=0 && stack[i].t!=='lb';i--)
+            if (stack[i].t==='str') chars += stack[i].hex ? stack[i].v.replace(/\s/g,'').length/2 : stack[i].v.length;
+          recordText(chars || 1);
+          break; }
+        case 'k': gs.fill = {space:'DeviceCMYK', comps:nums(4)}; break;
+        case 'K': gs.stroke = {space:'DeviceCMYK', comps:nums(4)}; break;
+        case 'rg': gs.fill = {space:'DeviceRGB', comps:nums(3)}; break;
+        case 'RG': gs.stroke = {space:'DeviceRGB', comps:nums(3)}; break;
+        case 'g': gs.fill = {space:'DeviceGray', comps:nums(1)}; break;
+        case 'G': gs.stroke = {space:'DeviceGray', comps:nums(1)}; break;
+        case 'cs': case 'CS': {
+          const nameTok = stack[stack.length-1];
+          const target = op === 'cs' ? 'fill' : 'stroke';
+          if (nameTok && nameTok.t==='name'){
+            let space = nameTok.v;
+            const res = ctx.colorSpaces.get(nameTok.v);
+            if (typeof res === 'string'){
+              const d = describeColorSpace(raw, '/ColorSpace ' + res);
+              space = d.kind === 'cmyk' ? 'DeviceCMYK' : d.kind === 'rgb' ? 'DeviceRGB'
+                    : d.kind === 'gray' ? 'DeviceGray' : d.kind === 'spot' ? 'Separation' : nameTok.v;
+            } else if (typeof res === 'number'){
+              const d = describeColorSpace(raw, '/ColorSpace ' + (resolveDict(raw,res)||'').trim());
+              space = d.kind === 'cmyk' ? 'DeviceCMYK' : d.kind === 'rgb' ? 'DeviceRGB'
+                    : d.kind === 'gray' ? 'DeviceGray' : d.kind === 'spot' ? 'Separation' : nameTok.v;
+            }
+            gs[target] = {space, comps: gs[target].comps};
+          }
+          break; }
+        case 'sc': case 'scn': case 'SC': case 'SCN': {
+          const target = (op === 'sc' || op === 'scn') ? 'fill' : 'stroke';
+          const comps = [];
+          for (let i=stack.length-1;i>=0 && stack[i].t==='num';i--) comps.unshift(stack[i].v);
+          if (comps.length) gs[target] = {space: gs[target].space, comps};
+          break; }
+        case 'Do': {
+          const nameTok = stack[stack.length-1];
+          if (nameTok && nameTok.t==='name'){
+            const ref = ctx.xobjects.get(nameTok.v);
+            const obj = typeof ref === 'number' ? raw.objects.get(ref) : null;
+            if (obj){
+              const subtype = dictName(obj.dict, 'Subtype');
+              if (subtype === 'Image'){
+                ctx.collector.placements.push({
+                  objRef: ref, page: ctx.pageIndex,
+                  widthPt: matVecLen(gs.ctm, 1, 0), heightPt: matVecLen(gs.ctm, 0, 1),
+                });
+              } else if (subtype === 'Form' && ctx.depth < 4){
+                const formText = await getStreamText(raw, obj);
+                if (formText != null){
+                  const matrixM = obj.dict.match(/\/Matrix\s*\[([\d.\-\s]+)\]/);
+                  const formMatrix = matrixM ? matrixM[1].trim().split(/\s+/).map(Number) : [1,0,0,1,0,0];
+                  const formRes = resourcesDict(raw, obj.dict);
+                  await runOperators(raw, formText, {
+                    pageIndex: ctx.pageIndex, collector: ctx.collector, depth: ctx.depth+1,
+                    xobjects: resourceMap(raw, formRes, 'XObject').size ? resourceMap(raw, formRes, 'XObject') : ctx.xobjects,
+                    colorSpaces: resourceMap(raw, formRes, 'ColorSpace').size ? resourceMap(raw, formRes, 'ColorSpace') : ctx.colorSpaces,
+                    fontResources: resourceMap(raw, formRes, 'Font').size ? resourceMap(raw, formRes, 'Font') : ctx.fontResources,
+                    ctm: matMul(gs.ctm, formMatrix.length===6 ? formMatrix : [1,0,0,1,0,0]),
+                  });
+                }
+              }
+            }
+          }
+          break; }
+      }
+    }catch(e){ /* pojedynczy operator nie może wywrócić analizy */ }
+    stack.length = 0;
+  }
+}
+
+/* --- obrazy i fonty ze słowników --- */
+function collectImages(raw){
+  const images = [];
+  for (const [ref, obj] of raw.objects){
+    if (!/\/Subtype\s*\/Image\b/.test(obj.dict)) continue;
+    const w = dictNum(obj.dict,'Width'), h = dictNum(obj.dict,'Height');
+    if (!w || !h) continue;
+    const cs = describeColorSpace(raw, obj.dict);
+    const filterM = obj.dict.match(/\/Filter\s*(\/[^\s/<>[\]()]+|\[[^\]]*\])/);
+    images.push({
+      ref, width:w, height:h, cs, bpc: dictNum(obj.dict,'BitsPerComponent'),
+      filter: filterM ? filterM[1].replace(/[\[\]\/]/g,' ').trim() : 'brak',
+      hasSMask: /\/SMask\b/.test(obj.dict),
+      dict: obj.dict, placements: [], ppiX:null, ppiY:null, tac:null, tacNote:null,
+    });
+  }
+  return images;
+}
+function collectFonts(raw){
+  const fonts = new Map();
+  for (const [, obj] of raw.objects){
+    if (!/\/Type\s*\/Font\b/.test(obj.dict)) continue;
+    const base = dictName(obj.dict,'BaseFont');
+    if (!base) continue;
+    const subtype = dictName(obj.dict,'Subtype') || '';
+    let embedded = false, hasDescriptor = false;
+    const descRef = dictRef(obj.dict,'FontDescriptor');
+    const descDict = descRef != null ? resolveDict(raw, descRef) : null;
+    if (descDict){ hasDescriptor = true; embedded = /\/FontFile[23]?\b/.test(descDict); }
+    // Type0: deskryptor siedzi w potomnym CIDFont
+    const descFonts = obj.dict.match(/\/DescendantFonts\s*\[([\s\S]*?)\]/);
+    if (descFonts){
+      const re = /(\d+)\s+\d+\s+R/g; let mm;
+      while ((mm = re.exec(descFonts[1])) !== null){
+        const child = resolveDict(raw, +mm[1]);
+        if (child){
+          const cdRef = dictRef(child,'FontDescriptor');
+          const cd = cdRef != null ? resolveDict(raw, cdRef) : null;
+          if (cd){ hasDescriptor = true; if (/\/FontFile[23]?\b/.test(cd)) embedded = true; }
+        }
+      }
+    }
+    const clean = decodePdfName(base);
+    const prev = fonts.get(clean);
+    if (!prev || (embedded && !prev.embedded))
+      fonts.set(clean, {name:clean, subtype, embedded, hasDescriptor,
+        subset: /^[A-Z]{6}\+/.test(clean)});
+  }
+  return Array.from(fonts.values());
+}
+
+/* --- TAC rastra CMYK (FlateDecode): próbkowanie wierszy --- */
+async function measureImageTac(raw, img){
+  if (img.cs.kind !== 'cmyk') { img.tacNote = 'nie CMYK'; return; }
+  if (!/FlateDecode/.test(img.filter)) { img.tacNote = 'filtr ' + img.filter + ' — TAC rastra nie zmierzono'; return; }
+  if (img.bpc !== 8) { img.tacNote = img.bpc + ' bpc — TAC rastra nie zmierzono'; return; }
+  const obj = raw.objects.get(img.ref);
+  if (!obj || obj.streamStart < 0){ img.tacNote = 'brak strumienia'; return; }
+  let data;
+  try{ data = await inflate(raw.bytes.subarray(obj.streamStart, obj.streamEnd)); }
+  catch(e){ img.tacNote = 'nie udało się rozpakować strumienia'; return; }
+
+  const parmsM = img.dict.match(/\/DecodeParms\s*<<([\s\S]*?)>>/) || img.dict.match(/\/DP\s*<<([\s\S]*?)>>/);
+  const parms = parmsM ? parmsM[1] : '';
+  const predictor = dictNum(parms,'Predictor') || 1;
+  const colors = dictNum(parms,'Colors') || 4;
+  const columns = dictNum(parms,'Columns') || img.width;
+  const rowBytes = columns * colors;
+  const pngRows = predictor >= 10;
+  const stride = rowBytes + (pngRows ? 1 : 0);
+  const rows = Math.min(img.height, Math.floor(data.length / stride));
+  if (rows < 1 || colors !== 4){ img.tacNote = 'nieoczekiwany układ danych rastra'; return; }
+
+  const maxRows = 700, colStep = Math.max(1, Math.floor(img.width / 900));
+  const rowStep = Math.max(1, Math.floor(rows / maxRows));
+  const sums = [];
+  const prevRow = new Uint8Array(rowBytes);
+  const curRow = new Uint8Array(rowBytes);
+  let yieldAt = performance.now();
+  for (let y=0; y<rows; y++){
+    if ((y & 127) === 0 && performance.now() - yieldAt > 60){
+      await yieldToBrowser(); yieldAt = performance.now();
+    }
+    const off = y * stride;
+    const sampleRow = (y % rowStep === 0);
+    if (pngRows){
+      const filterType = data[off];
+      const src = data.subarray(off+1, off+1+rowBytes);
+      // rekonstrukcja PNG potrzebna dla każdego wiersza (zależność od poprzedniego)
+      for (let i=0;i<rowBytes;i++){
+        const a = i >= colors ? curRow[i-colors] : 0;
+        const b = prevRow[i];
+        const c = i >= colors ? prevRow[i-colors] : 0;
+        let v = src[i];
+        if (filterType === 1) v = (v + a) & 255;
+        else if (filterType === 2) v = (v + b) & 255;
+        else if (filterType === 3) v = (v + ((a + b) >> 1)) & 255;
+        else if (filterType === 4){
+          const p = a + b - c, pa = Math.abs(p-a), pb = Math.abs(p-b), pc = Math.abs(p-c);
+          v = (v + (pa<=pb && pa<=pc ? a : pb<=pc ? b : c)) & 255;
+        }
+        curRow[i] = v;
+      }
+      if (sampleRow) sampleRowSums(curRow, img.width, colStep, sums);
+      prevRow.set(curRow);
+    } else if (sampleRow){
+      // Predictor 2 (TIFF): różnice poziome co składową; wiersze niezależne
+      const src = data.subarray(off, off+rowBytes);
+      if (predictor === 2){
+        const run = [0,0,0,0];
+        for (let x=0;x<img.width;x++){
+          for (let ch=0;ch<4;ch++) run[ch] = (run[ch] + src[x*4+ch]) & 255;
+          if (x % colStep === 0) sums.push(Math.round((run[0]+run[1]+run[2]+run[3]) / 255 * 100));
+        }
+      } else {
+        for (let x=0;x<img.width;x+=colStep){
+          const i = x*4;
+          sums.push(Math.round((src[i]+src[i+1]+src[i+2]+src[i+3]) / 255 * 100));
+        }
+      }
+    }
+  }
+  if (!sums.length){ img.tacNote = 'brak próbek'; return; }
+  const sorted = Uint16Array.from(sums).sort();
+  img.tac = {
+    samples: sums.length, values: sorted,
+    max: sorted[sorted.length-1],
+    p99: sorted[Math.min(sorted.length-1, Math.floor(sorted.length*0.99))],
+    p999: sorted[Math.min(sorted.length-1, Math.floor(sorted.length*0.999))],
+  };
+}
+function sampleRowSums(row, width, colStep, sums){
+  for (let x=0;x<width;x+=colStep){
+    const i = x*4;
+    sums.push(Math.round((row[i]+row[i+1]+row[i+2]+row[i+3]) / 255 * 100));
+  }
+}
+function tacOverPct(tac, limit){
+  if (!tac) return null;
+  let lo = 0, hi = tac.values.length;
+  while (lo < hi){ const mid = (lo+hi)>>1; if (tac.values[mid] <= limit) lo = mid+1; else hi = mid; }
+  return (tac.values.length - lo) / tac.values.length * 100;
+}
+
+/* ============================================================
+   Wczytanie pliku: render PDF.js + analiza surowego PDF
+   ============================================================ */
+const dropzone = $('#dropzone'), fileInput = $('#fileInput');
+let busy = false;   // trwają przeliczenia po wgraniu pliku — kręciołek + blokada wgrywania
+dropzone.addEventListener('click', () => { if (!busy) fileInput.click(); });
+dropzone.addEventListener('keydown', e => { if (!busy && (e.key==='Enter' || e.key===' ')){ e.preventDefault(); fileInput.click(); } });
+['dragenter','dragover'].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); if (!busy) dropzone.classList.add('drag'); }));
+['dragleave','drop'].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.remove('drag'); }));
+dropzone.addEventListener('drop', e => {
+  const f = e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f && !busy) handleFile(f);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files[0] && !busy) handleFile(fileInput.files[0]); fileInput.value=''; });
+
+function setBusy(on, fileName){
+  busy = on;
+  const overlay = $('#busyOverlay');
+  overlay.classList.toggle('on', on);
+  overlay.setAttribute('aria-hidden', String(!on));
+  if (fileName != null) $('#busyFile').textContent = fileName;
+  [stageEl, $('#uploadCard'), $('#reportCard')].forEach(el => el.setAttribute('aria-busy', String(on)));
+  dropzone.classList.toggle('busy', on);
+  dropzone.setAttribute('aria-disabled', String(on));
+  fileInput.disabled = on;
+  ['#downloadReport','#tacSelect','#ppiInput','#cropToggle','#cropSlider']
+    .forEach(sel => { const el = $(sel); if (el) el.disabled = on; });
+}
+function setProgress(msg){
+  const el = $('#progress');
+  el.style.display = msg ? 'flex' : 'none';
+  el.textContent = msg || '';
+  if (msg) $('#busyText').textContent = msg;
+}
+function setError(msg){
+  const el = $('#errorBox');
+  el.style.display = msg ? 'block' : 'none';
+  el.textContent = msg || '';
+}
+const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 10)));
+
+function classifyPage(wMm, hMm){
+  if (wMm > hMm && wMm >= 395 && wMm <= 460 && hMm >= 275 && hMm <= 330) return 'A3';
+  if (hMm >= wMm && wMm >= 185 && wMm <= 240 && hMm >= 275 && hMm <= 330) return 'A4';
+  if (wMm > hMm && wMm >= 395 && wMm <= 460) return 'A3';
+  return 'other';
+}
+
+async function handleFile(file){
+  if (busy) return;
+  setError('');
+  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf'){
+    setError('To nie wygląda na plik PDF. Wybierz plik z rozszerzeniem .pdf.');
+    return;
+  }
+  if (typeof pdfjsLib === 'undefined'){
+    setError('Nie udało się wczytać biblioteki PDF.js z CDN — sprawdź połączenie z internetem i odśwież stronę.');
+    return;
+  }
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  setBusy(true, file.name);
+  setProgress('Wczytuję plik…');
+  try{
+    await nextFrame();   // kręciołek ma się pokazać, zanim ruszą obliczenia
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    state.fileName = file.name;
+
+    setProgress('Renderuję strony…');
+    const pdf = await pdfjsLib.getDocument({data: bytes.slice()}).promise;
+    const pageCount = pdf.numPages;
+    state.pageCanvases = [];
+    const pdfPages = [];
+    for (let i=1;i<=pageCount;i++){
+      setProgress('Renderuję stronę ' + i + ' z ' + pageCount + '…');
+      const page = await pdf.getPage(i);
+      const vp1 = page.getViewport({scale:1});
+      const wMm = vp1.width * MM, hMm = vp1.height * MM;
+      const kind = classifyPage(wMm, hMm);
+      let textChars = 0, textMinPt = null;
+      try{
+        const tc = await page.getTextContent();
+        for (const item of tc.items){
+          textChars += (item.str || '').length;
+          const s = Math.hypot(item.transform[2], item.transform[3]);
+          if (s > 0 && (item.str||'').trim()) textMinPt = textMinPt == null ? s : Math.min(textMinPt, s);
+        }
+      }catch(e){ /* warstwa tekstowa niedostępna */ }
+      pdfPages.push({wMm, hMm, kind, rotation: page.rotate || 0, textChars, textMinPt});
+      if (i <= 4){
+        const targetW = kind === 'A3' ? 1680 : 1150;
+        const scale = targetW / vp1.width;
+        const vp = page.getViewport({scale});
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
+        await page.render({canvasContext: canvas.getContext('2d'), viewport: vp}).promise;
+        state.pageCanvases.push({canvas, wMm, hMm, kind});
+      }
+    }
+
+    // tryb układu
+    const kinds = pdfPages.map(p => p.kind);
+    if (pageCount === 2 && kinds.every(k => k==='A3')) state.mode = 'a3x2';
+    else if (pageCount === 1 && kinds[0] === 'A3') state.mode = 'a3x1';
+    else if (pageCount === 4 && kinds.every(k => k==='A4')) state.mode = 'a4x4';
+    else state.mode = 'other';
+
+    // automatyczne przycięcie znaczników/spadu
+    const first = pdfPages[0];
+    let autoCrop = 0;
+    if (first.kind === 'A3') autoCrop = Math.max(0, ((first.wMm-420)/2 + (first.hMm-297)/2) / 2);
+    else if (first.kind === 'A4') autoCrop = Math.max(0, ((first.wMm-210)/2 + (first.hMm-297)/2) / 2);
+    autoCrop = Math.round(clamp(autoCrop, 0, 15) * 10) / 10;
+    state.cropMm = autoCrop;
+    state.cropOn = autoCrop >= 0.8;
+    $('#cropToggle').checked = state.cropOn;
+    $('#cropSlider').value = state.cropMm;
+    $('#cropVal').textContent = fmt(state.cropMm) + ' mm';
+    setProgress('Przygotowuję panele podglądu 3D…');
+    await nextFrame();
+    applyPanels();
+
+    setProgress('Sprawdzam obrazy, fonty i kolory…');
+    await nextFrame();
+    const raw = await parseRawPdf(bytes);
+    await expandObjectStreams(raw);
+    const rawPages = orderedPages(raw);
+    const images = collectImages(raw);
+    const fonts = collectFonts(raw);
+    const collector = {placements:[], textEvents:[], invisibleTextChars:0, unreadableStreams:0};
+    for (let i=0;i<Math.min(rawPages.length, 12);i++)
+      await interpretContent(raw, rawPages[i], i, collector, 0);
+
+    // efektywne ppi z umieszczeń
+    const imgByRef = new Map(images.map(im => [im.ref, im]));
+    for (const pl of collector.placements){
+      const img = imgByRef.get(pl.objRef);
+      if (!img) continue;
+      img.placements.push(pl);
+      if (pl.widthPt > 1 && pl.heightPt > 1){
+        const ppiX = img.width / (pl.widthPt/72), ppiY = img.height / (pl.heightPt/72);
+        if (img.ppiX == null || ppiX < img.ppiX){ img.ppiX = ppiX; img.ppiY = ppiY; img.placedPage = pl.page; }
+      }
+    }
+    for (const img of images){
+      if (img.ppiX == null && pdfPages.length){
+        // szacunek: obraz na całą szerokość pierwszej strony
+        img.ppiX = img.width / (pdfPages[0].wMm/25.4);
+        img.ppiY = img.height / (pdfPages[0].hMm/25.4);
+        img.ppiEstimated = true;
+      }
+    }
+
+    setProgress('Liczę TAC (sumę farb)…');
+    await nextFrame();
+    for (let i=0;i<images.length;i++){
+      if (images.length > 1) setProgress('Liczę TAC — obraz ' + (i+1) + ' z ' + images.length + '…');
+      await measureImageTac(raw, images[i]);
+    }
+
+    // flagi globalne
+    const allDicts = Array.from(raw.objects.values()).map(o => o.dict).join('\n');
+    const flags = {
+      deviceRGB: /\/DeviceRGB\b/.test(allDicts) || collector.textEvents.some(t => t.fillSpace==='DeviceRGB'),
+      transparency: /\/SMask\b/.test(allDicts) || /\/Group\s*<<[^>]*\/S\s*\/Transparency/.test(allDicts) || images.some(i => i.hasSMask),
+      overprint: /\/(OP|op)\s+true\b/.test(allDicts),
+      outputIntent: /\/OutputIntents\b/.test(allDicts),
+      pdfx: (allDicts.match(/\/GTS_PDFXVersion\s*\(([^)]*)\)/)||[])[1] || null,
+    };
+
+    state.analysis = {
+      fileName: file.name, fileSize: file.size,
+      version: raw.version, encrypted: raw.encrypted,
+      pageCount, pdfPages, rawPages, images, fonts,
+      textEvents: collector.textEvents,
+      invisibleTextChars: collector.invisibleTextChars,
+      unreadableStreams: collector.unreadableStreams,
+      flags, mode: state.mode,
+    };
+
+    $('#fileInfo').style.display = 'block';
+    $('#fileInfo').innerHTML = '<b>' + esc(file.name) + '</b> · ' + fmt(file.size/1048576, 2) + ' MB · ' +
+      pageCount + (pageCount===1 ? ' strona' : ' strony/stron') + ' · PDF ' + esc(raw.version || '?') +
+      '<br>Układ: ' + esc(modeLabel(state.mode));
+    $('#stageFile').textContent = file.name;
+    setProgress('Buduję raport…');
+    await nextFrame();
+    buildReport();
+    if (state.measureMode){
+      const target = {a:0, b:0, orbitX:0, orbitY:0, zoom:fitZoom(210)};
+      straightenTarget = target;
+      tweenTo(target, 1.0, 'out', () => { straightenTarget = null; });
+    } else tweenTo(PRESETS.closed, 1.0);
+    $$('.preset').forEach(b => b.classList.toggle('active', b.dataset.preset==='closed'));
+  }catch(err){
+    console.error(err);
+    setError('Nie udało się otworzyć tego PDF-a (' + (err && err.message ? err.message : err) +
+      '). Plik może być uszkodzony, zabezpieczony hasłem albo w formacie, którego przeglądarka nie obsłuży.');
+  }finally{
+    setProgress('');
+    setBusy(false);
+  }
+}
+function modeLabel(mode){
+  return {
+    a3x2:'2 strony A3 — rozkładówka zewnętrzna + wewnętrzna (poprawny układ)',
+    a3x1:'1 strona A3 — tylko rozkładówka zewnętrzna, brak drugiej strony arkusza',
+    a4x4:'4 strony A4 w kolejności 1–4 (poprawny układ)',
+    other:'układ nietypowy dla tej ulotki — szczegóły w raporcie',
+  }[mode] || '—';
+}
+
+/* --- mapowanie stron na panele 1–4 z przycięciem --- */
+function cropRect(canvas, wMm, hMm){
+  const m = state.cropOn ? state.cropMm : 0;
+  const pxPerMmX = canvas.width / wMm, pxPerMmY = canvas.height / hMm;
+  const x = clamp(m * pxPerMmX, 0, canvas.width*0.3);
+  const y = clamp(m * pxPerMmY, 0, canvas.height*0.3);
+  return {x, y, w: canvas.width - 2*x, h: canvas.height - 2*y};
+}
+function panelDataUrl(pageIdx, half){   // half: 'left'|'right'|'full'
+  const entry = state.pageCanvases[pageIdx];
+  if (!entry) return null;
+  const r = cropRect(entry.canvas, entry.wMm, entry.hMm);
+  let sx = r.x, sw = r.w;
+  if (half === 'left') sw = r.w/2;
+  if (half === 'right'){ sx = r.x + r.w/2; sw = r.w/2; }
+  const out = document.createElement('canvas');
+  out.width = Math.round(sw); out.height = Math.round(r.h);
+  out.getContext('2d').drawImage(entry.canvas, sx, r.y, sw, r.h, 0, 0, out.width, out.height);
+  return out.toDataURL('image/jpeg', 0.87);
+}
+function applyPanels(){
+  if (!state.pageCanvases.length) return;
+  const put = (panel, url, missingNote) => {
+    if (url) setPanelImage(panel, url);
+    else setPlaceholder(panel, true, missingNote);
+  };
+  if (state.mode === 'a3x2' || state.mode === 'a3x1'){
+    put(4, panelDataUrl(0,'left'));
+    put(1, panelDataUrl(0,'right'));
+    if (state.mode === 'a3x2'){
+      put(2, panelDataUrl(1,'left'));
+      put(3, panelDataUrl(1,'right'));
+    } else {
+      put(2, null, 'Brak rozkładówki wewnętrznej');
+      put(3, null, 'Brak rozkładówki wewnętrznej');
+    }
+  } else if (state.mode === 'a4x4'){
+    [1,2,3,4].forEach((p,i) => put(p, panelDataUrl(i,'full')));
+  } else {
+    // najlepiej jak się da: szeroka pierwsza strona = rozkładówka, inaczej strony po kolei
+    const first = state.pageCanvases[0];
+    if (first && first.wMm > first.hMm * 1.15){
+      put(4, panelDataUrl(0,'left')); put(1, panelDataUrl(0,'right'));
+      const second = state.pageCanvases[1];
+      if (second && second.wMm > second.hMm * 1.15){
+        put(2, panelDataUrl(1,'left')); put(3, panelDataUrl(1,'right'));
+      } else { put(2,null,'Brak strony wewnętrznej'); put(3,null,'Brak strony wewnętrznej'); }
+    } else {
+      [1,2,3,4].forEach((p,i) => put(p, panelDataUrl(i,'full'), 'Brak strony ' + p));
+    }
+  }
+  $('#legendNote').textContent = state.mode === 'a3x1'
+    ? '— środek pusty: w pliku jest tylko rozkładówka zewnętrzna'
+    : '— panele z wgranego pliku' + (state.cropOn && state.cropMm > 0 ? ' (przycięte o ' + fmt(state.cropMm) + ' mm)' : '');
+  render3D();
+}
+
+/* ustawienia przycięcia */
+let cropTimer = null;
+function cropChanged(){
+  state.cropOn = $('#cropToggle').checked;
+  state.cropMm = parseFloat($('#cropSlider').value);
+  $('#cropVal').textContent = fmt(state.cropMm) + ' mm';
+  clearTimeout(cropTimer);
+  cropTimer = setTimeout(applyPanels, 120);
+}
+$('#cropToggle').addEventListener('change', cropChanged);
+$('#cropSlider').addEventListener('input', () => {
+  if (parseFloat($('#cropSlider').value) > 0) $('#cropToggle').checked = true;
+  cropChanged();
+});
+$('#tacSelect').addEventListener('change', () => { if (state.analysis) buildReport(); });
+$('#ppiInput').addEventListener('change', () => { if (state.analysis) buildReport(); });
+
+/* ============================================================
+   Raport preflightu
+   ============================================================ */
+function buildReport(){
+  const A = state.analysis;
+  if (!A) return;
+  const tacLimit = parseInt($('#tacSelect').value, 10);
+  const minPpi = clamp(parseInt($('#ppiInput').value, 10) || 300, 72, 600);
+  const errPpi = Math.round(minPpi * 2/3);
+  const items = [];
+  const add = (level, group, title, detail) => items.push({level, group, title, detail});
+
+  /* ---------- 1. format i strony ---------- */
+  const G1 = 'Format i strony';
+  if (A.mode === 'a3x2')
+    add('ok', G1, 'Układ poprawny: 2 strony A3', 'Strona 1 = rozkładówka zewnętrzna (4 + 1), strona 2 = wewnętrzna (2 + 3).');
+  else if (A.mode === 'a4x4')
+    add('ok', G1, 'Układ poprawny: 4 strony A4', 'Kolejność 1–4: okładka, środek lewy, środek prawy, tył. Arkusz A3 złoży drukarnia z tych stron.');
+  else if (A.mode === 'a3x1')
+    add('err', G1, 'Brak rozkładówki wewnętrznej / drugiej strony arkusza',
+      'Plik ma tylko <span class="mono">1 stronę A3</span> (rozkładówka zewnętrzna: tył + okładka). Środek ulotki (strony 2–3) jest pusty — do druku dwustronnego potrzebna jest druga strona A3 albo układ 4 × A4.');
+  else
+    add('err', G1, 'Liczba stron / format niezgodne z produktem',
+      'Oczekiwano <span class="mono">2 stron A3</span> albo <span class="mono">4 stron A4</span>, plik ma <span class="mono">' +
+      A.pageCount + ' str.</span> Podgląd pokazuje strony najlepiej, jak się da, ale taki plik nie odpowiada ulotce składanej do A4.');
+
+  A.pdfPages.slice(0, 6).forEach((p, i) => {
+    const expected = p.kind === 'A3' ? [420,297] : p.kind === 'A4' ? [210,297] : null;
+    const sizeTxt = '<span class="mono">' + fmt(p.wMm) + ' × ' + fmt(p.hMm) + ' mm</span>';
+    if (!expected){
+      add('warn', G1, 'Strona ' + (i+1) + ': nietypowy format ' + fmt(p.wMm) + ' × ' + fmt(p.hMm) + ' mm',
+        'Nie jest to ani A3 poziomo (420 × 297 mm), ani A4 pionowo (210 × 297 mm). Orientacja: ' +
+        (p.wMm > p.hMm ? 'pozioma' : 'pionowa') + (p.rotation ? ', rotacja ' + p.rotation + '°' : '') + '.');
+      return;
+    }
+    const dw = p.wMm - expected[0], dh = p.hMm - expected[1];
+    if (Math.abs(dw) <= 2 && Math.abs(dh) <= 2)
+      add('ok', G1, 'Strona ' + (i+1) + ': format netto ' + (p.kind) + ' — ' + fmt(p.wMm) + ' × ' + fmt(p.hMm) + ' mm',
+        'Zgodny z oczekiwanym <span class="mono">' + expected[0] + ' × ' + expected[1] + ' mm</span> (tolerancja ±2 mm). Uwaga: format dokładnie netto oznacza brak spadu w pliku — patrz sekcja boxów.');
+    else if (dw > 2 && dh > 2)
+      add('warn', G1, 'Strona ' + (i+1) + ': większa od ' + p.kind + ' o ' + fmt(dw) + ' × ' + fmt(dh) + ' mm',
+        'Rozmiar strony ' + sizeTxt + ' przy oczekiwanym netto <span class="mono">' + expected[0] + ' × ' + expected[1] +
+        ' mm</span>, czyli ok. <span class="mono">' + fmt(dw/2) + ' mm</span> zapasu z każdej strony — typowy objaw znaczników cięcia i/lub spadu wliczonych w stronę. ' +
+        'Podgląd 3D przycina symetrycznie do netto (suwak w ustawieniach); do druku bezpieczniej eksportować z prawidłowym TrimBox/BleedBox.');
+    else
+      add('warn', G1, 'Strona ' + (i+1) + ': rozmiar ' + fmt(p.wMm) + ' × ' + fmt(p.hMm) + ' mm odbiega od ' + p.kind,
+        'Oczekiwano <span class="mono">' + expected[0] + ' × ' + expected[1] + ' mm</span> netto (plus ewentualny spad). Różnica: ' +
+        '<span class="mono">' + (dw>=0?'+':'') + fmt(dw) + ' × ' + (dh>=0?'+':'') + fmt(dh) + ' mm</span>.');
+  });
+
+  /* ---------- 2. boxy i spad ---------- */
+  const G2 = 'Boxy i spad (bleed)';
+  if (A.rawPages.length !== A.pageCount){
+    add('info', G2, 'Boxów nie zmierzono dla wszystkich stron',
+      'Z surowych słowników odczytano <span class="mono">' + A.rawPages.length + '</span> stron przy ' + A.pageCount +
+      ' stronach w pliku (możliwa kompresja obiektów). Rozmiary powyżej pochodzą z renderera.');
+  }
+  A.rawPages.slice(0, 4).forEach((rp, i) => {
+    const b = rp.boxes;
+    const boxMm = box => box ? fmt((box[2]-box[0])*MM) + ' × ' + fmt((box[3]-box[1])*MM) + ' mm' : 'brak';
+    const same = (x,y) => x && y && x.every((v,k) => Math.abs(v-y[k]) < 0.5);
+    const detail = 'MediaBox <span class="mono">' + boxMm(b.MediaBox) + '</span> · CropBox <span class="mono">' + boxMm(b.CropBox) +
+      '</span> · TrimBox <span class="mono">' + boxMm(b.TrimBox) + '</span> · BleedBox <span class="mono">' + boxMm(b.BleedBox) + '</span>.';
+    if (!b.TrimBox || !b.BleedBox || (same(b.TrimBox, b.MediaBox) && same(b.BleedBox, b.MediaBox))){
+      add('warn', G2, 'Strona ' + (i+1) + ': brak rozróżnienia TrimBox / BleedBox',
+        detail + ' Format netto i spad nie są zdefiniowane w pliku — drukarnia musi zgadywać linię cięcia (np. po znacznikach). ' +
+        'Zalecane: TrimBox = format netto, BleedBox = netto + min. 3 mm spadu z każdej strony.');
+    } else if (same(b.TrimBox, b.BleedBox)){
+      add('warn', G2, 'Strona ' + (i+1) + ': BleedBox = TrimBox, czyli spad 0 mm',
+        detail + ' Grafika dochodząca do krawędzi po przycięciu może zostawić białe paski. Zalecany spad: min. <span class="mono">3 mm</span>.');
+    } else {
+      const bleedMm = Math.min(
+        (b.TrimBox[0]-b.BleedBox[0])*MM, (b.TrimBox[1]-b.BleedBox[1])*MM,
+        (b.BleedBox[2]-b.TrimBox[2])*MM, (b.BleedBox[3]-b.TrimBox[3])*MM);
+      if (bleedMm < 3)
+        add('warn', G2, 'Strona ' + (i+1) + ': spad tylko ' + fmt(bleedMm) + ' mm',
+          detail + ' Zalecane minimum to <span class="mono">3 mm</span> z każdej strony.');
+      else
+        add('ok', G2, 'Strona ' + (i+1) + ': spad ' + fmt(bleedMm) + ' mm, TrimBox zdefiniowany',
+          detail + ' Próg: <span class="mono">≥ 3 mm</span>.');
+    }
+  });
+
+  /* ---------- 3. obrazy ---------- */
+  const G3 = 'Obrazy';
+  if (!A.images.length){
+    add('info', G3, 'Brak obrazów rastrowych (XObject /Image)',
+      'Strony składają się wyłącznie z wektorów/tekstu albo obrazy są zapisane w formie, której parser nie odczytał. Rozdzielczości nie zmierzono.');
+  } else {
+    const rgbImgs = A.images.filter(im => im.cs.kind === 'rgb');
+    const cmykImgs = A.images.filter(im => im.cs.kind === 'cmyk');
+    const spotImgs = A.images.filter(im => im.cs.kind === 'spot');
+    const grayImgs = A.images.filter(im => im.cs.kind === 'gray');
+    if (rgbImgs.length)
+      add('err', G3, rgbImgs.length + ' obraz(y) w RGB — nie CMYK',
+        'Obrazy ' + rgbImgs.map(im => '<span class="mono">#' + im.ref + ' (' + esc(im.cs.label) + ')</span>').join(', ') +
+        ' wymagają konwersji do CMYK przed drukiem; kolory (zwłaszcza nasycone błękity i zielenie) mogą się zauważalnie zmienić.');
+    if (cmykImgs.length && !rgbImgs.length)
+      add('ok', G3, 'Obrazy w CMYK: ' + cmykImgs.length + ' z ' + A.images.length,
+        'Przestrzenie: ' + Array.from(new Set(A.images.map(im => im.cs.label))).map(esc).join(', ') + '. Brak obrazów RGB.');
+    if (grayImgs.length)
+      add('info', G3, grayImgs.length + ' obraz(y) w skali szarości',
+        'W druku CMYK wylądują zwykle na samej płycie K — sprawdź, czy to zamierzone.');
+    if (spotImgs.length)
+      add('info', G3, spotImgs.length + ' obraz(y) z kolorem spot (dodatkowym)',
+        spotImgs.map(im => esc(im.cs.label)).join(', ') + ' — wymaga dodatkowej płyty/farby; potwierdź z drukarnią.');
+
+    // rozdzielczość
+    const withPpi = A.images.filter(im => im.ppiX != null);
+    if (withPpi.length){
+      const worst = withPpi.reduce((a,b) => (Math.min(a.ppiX,a.ppiY) < Math.min(b.ppiX,b.ppiY) ? a : b));
+      const worstPpi = Math.min(worst.ppiX, worst.ppiY);
+      const estNote = withPpi.some(im => im.ppiEstimated)
+        ? ' Dla części obrazów ppi oszacowano przy założeniu pełnej strony (nie znaleziono macierzy umieszczenia).' : '';
+      if (worstPpi < errPpi)
+        add('err', G3, 'Za niska rozdzielczość obrazu: ' + fmt0(worstPpi) + ' ppi',
+          'Najsłabszy obraz <span class="mono">#' + worst.ref + ' ' + worst.width + ' × ' + worst.height + ' px</span> ma efektywnie ' +
+          '<span class="mono">' + fmt0(worst.ppiX) + ' × ' + fmt0(worst.ppiY) + ' ppi</span> przy progu błędu <span class="mono">' + errPpi +
+          ' ppi</span> i zalecanym <span class="mono">' + minPpi + ' ppi</span>. W druku będzie widocznie nieostry/pikselowy.' + estNote);
+      else if (worstPpi < minPpi)
+        add('warn', G3, 'Rozdzielczość poniżej zalecanej: ' + fmt0(worstPpi) + ' ppi',
+          'Najsłabszy obraz <span class="mono">#' + worst.ref + ' ' + worst.width + ' × ' + worst.height + ' px</span>: ' +
+          '<span class="mono">' + fmt0(worst.ppiX) + ' × ' + fmt0(worst.ppiY) + ' ppi</span>, zalecane <span class="mono">≥ ' + minPpi +
+          ' ppi</span> (błąd poniżej ' + errPpi + ' ppi).' + estNote);
+      else
+        add('ok', G3, 'Rozdzielczość obrazów OK (min. ' + fmt0(worstPpi) + ' ppi)',
+          'Wszystkie obrazy mają efektywnie co najmniej <span class="mono">' + minPpi + ' ppi</span> w miejscu umieszczenia.' + estNote);
+    }
+    // TAC rastra
+    for (const img of A.images){
+      if (img.tac){
+        const over = tacOverPct(img.tac, tacLimit);
+        const base = 'Obraz <span class="mono">#' + img.ref + ' ' + img.width + ' × ' + img.height + ' px</span>, próbkowanie ' +
+          '<span class="mono">' + fmt0(img.tac.samples) + ' pikseli</span>: max TAC <span class="mono">' + img.tac.max +
+          '%</span>, percentyl 99 <span class="mono">' + img.tac.p99 + '%</span>, powyżej limitu ' + tacLimit +
+          '% jest <span class="mono">' + fmt(over, over < 1 ? 2 : 1) + '%</span> próbek.';
+        if (over > 1 || img.tac.p99 > tacLimit)
+          add('err', G3, 'Suma farb (TAC) obrazu przekracza ' + tacLimit + '% na dużej powierzchni', base +
+            ' Takie nafarbenie grozi problemami z schnięciem, odbijaniem i brudzeniem; ogranicz czerń do profilu docelowego (np. konwersja przez profil z limitem ' + tacLimit + '%).');
+        else if (img.tac.max > tacLimit)
+          add('warn', G3, 'Suma farb (TAC) obrazu miejscami przekracza ' + tacLimit + '%', base +
+            ' Przekroczenie dotyczy małej powierzchni — zwykle akceptowalne, ale warto potwierdzić z drukarnią.');
+        else
+          add('ok', G3, 'Suma farb (TAC) obrazu w limicie ' + tacLimit + '%', base);
+      } else if (img.cs.kind === 'cmyk' && img.tacNote){
+        add('info', G3, 'TAC rastra obrazu #' + img.ref + ' nie zmierzono',
+          esc(img.tacNote) + '. Nie oznacza to, że suma farb jest poprawna — zweryfikuj w programie preflight.');
+      }
+    }
+  }
+
+  /* ---------- 4. fonty i tekst ---------- */
+  const G4 = 'Fonty i tekst';
+  if (!A.fonts.length){
+    add('info', G4, 'Nie wykryto fontów w słownikach PDF',
+      'Plik może nie zawierać tekstu wektorowego (np. wszystko zrastrowane lub zamienione na krzywe), albo fonty są ukryte w skompresowanych obiektach.');
+  } else {
+    const notEmbedded = A.fonts.filter(f => !f.embedded);
+    if (notEmbedded.length)
+      add('err', G4, 'Fonty nieosadzone: ' + notEmbedded.map(f => esc(f.name)).join(', '),
+        'Brak osadzenia (FontFile/FontFile2/FontFile3) grozi podmianą fontu w RIP-ie drukarni i rozjechaniem składu. Osadź fonty przy eksporcie (subset wystarczy).');
+    else
+      add('ok', G4, 'Wszystkie fonty osadzone (' + A.fonts.length + ')',
+        A.fonts.map(f => esc(f.name) + (f.subset ? ' (subset)' : '')).join(', ') + '.');
+  }
+  // tekst zrastrowany?
+  const pageAreaPt = A.pdfPages.length ? (A.pdfPages[0].wMm/MM) * (A.pdfPages[0].hMm/MM) : 0;
+  const fullPageImg = A.images.some(im => im.placements.some(pl =>
+    pageAreaPt && (pl.widthPt * pl.heightPt) / pageAreaPt > 0.85));
+  const visibleChars = A.textEvents.reduce((s,t) => s + t.chars, 0);
+  const pdfTextChars = A.pdfPages.reduce((s,p) => s + p.textChars, 0);
+  if (fullPageImg && visibleChars < 80)
+    add('warn', G4, 'Tekst prawdopodobnie zrastrowany (obraz pełnostronicowy)',
+      'Stronę pokrywa obraz rastrowy, a wektorowego tekstu wykryto tylko <span class="mono">' + visibleChars +
+      ' znaków</span> (warstwa tekstowa PDF.js: ' + pdfTextChars + '). Małych czcionek nie da się zweryfikować jako wektorów — ' +
+      'ich ostrość zależy od rozdzielczości rastra, a kolory podlegają TAC obrazu powyżej. Do druku lepszy jest tekst wektorowy.');
+  if (A.invisibleTextChars > 0)
+    add('info', G4, 'Wykryto tekst niewidoczny (tryb renderowania 7)',
+      '<span class="mono">' + A.invisibleTextChars + ' znaków</span> — typowe dla warstwy OCR lub artefaktów eksportu z Photoshopa. Nie wpływa na druk, pominięto go w kontroli małych czcionek.');
+
+  /* ---------- 5. małe czcionki i kolory ---------- */
+  const G5 = 'Małe czcionki i kolory tekstu';
+  const cmykOf = t => t.fillSpace === 'DeviceCMYK' && t.fillComps.length === 4 ? t.fillComps : null;
+  const tacOf = comps => Math.round(comps.reduce((s,c) => s + c, 0) * 100);
+  if (!A.textEvents.length){
+    const minPdf = A.pdfPages.map(p => p.textMinPt).filter(v => v != null);
+    add('info', G5, 'Nie wykryto widocznego tekstu wektorowego — małych czcionek nie zmierzono',
+      (minPdf.length
+        ? 'PDF.js widzi warstwę tekstową (najmniejszy rozmiar ok. <span class="mono">' + fmt(Math.min.apply(null,minPdf)) +
+          ' pt</span>), ale w strumieniach treści nie znaleziono operatorów tekstu z kolorem — koloru i TAC czcionek nie zmierzono.'
+        : 'W strumieniach treści nie ma operatorów rysowania tekstu, więc rozmiarów i kolorów czcionek nie zmierzono.') +
+      (A.unreadableStreams ? ' Część strumieni treści (' + A.unreadableStreams + ') miała nieobsługiwany filtr.' : ''));
+  } else {
+    const sizes = A.textEvents.map(t => t.sizePt).filter(s => s > 0.5 && s < 400);
+    const minSize = sizes.length ? Math.min.apply(null, sizes) : null;
+    // agregacja unikalnych kombinacji rozmiar+kolor
+    const combos = new Map();
+    for (const t of A.textEvents){
+      const key = [Math.round(t.sizePt*2)/2, t.fillSpace, t.fillComps.map(c => Math.round(c*100)).join('/')].join('|');
+      if (!combos.has(key)) combos.set(key, {sizePt:t.sizePt, space:t.fillSpace, comps:t.fillComps, chars:0});
+      combos.get(key).chars += t.chars;
+    }
+    const comboList = Array.from(combos.values());
+    const colorTxt = c => c.space === 'DeviceCMYK'
+      ? 'C' + Math.round(c.comps[0]*100) + ' M' + Math.round(c.comps[1]*100) + ' Y' + Math.round(c.comps[2]*100) + ' K' + Math.round(c.comps[3]*100)
+      : c.space + ' ' + c.comps.map(v => fmt(v,2)).join('/');
+    let flagged = false;
+    for (const c of comboList){
+      const cmyk = c.space === 'DeviceCMYK' && c.comps.length === 4 ? c.comps : null;
+      if (cmyk && tacOf(cmyk) > tacLimit){
+        flagged = true;
+        add('err', G5, 'Kolor tekstu przekracza limit TAC ' + tacLimit + '%: ' + tacOf(cmyk) + '%',
+          'Tekst <span class="mono">' + fmt(c.sizePt) + ' pt</span> w kolorze <span class="mono">' + colorTxt(c) +
+          '</span> (suma składowych <span class="mono">' + tacOf(cmyk) + '%</span> &gt; ' + tacLimit + '%), ok. ' + c.chars + ' znaków.');
+      }
+      if (cmyk && c.sizePt < 9){
+        const strong = cmyk.filter(v => v > 0.10).length;
+        if (strong > 1){
+          flagged = true;
+          add(c.sizePt < 6 ? 'err' : 'warn', G5,
+            'Mały tekst ' + fmt(c.sizePt) + ' pt w kolorze wieloskładnikowym (' + strong + ' składowe CMYK)',
+            'Kolor <span class="mono">' + colorTxt(c) + '</span>, ok. ' + c.chars + ' znaków. Przy rozmiarze &lt; 9 pt więcej niż jedna ' +
+            'składowa &gt; 10% grozi widocznym rozjechaniem pasowania (kolorowe obwódki liter). Bezpieczniej: jedna płyta (np. samo K) albo większy stopień.');
+        }
+      }
+      const isWhite = (cmyk && cmyk.every(v => v < 0.02)) ||
+        (c.space === 'DeviceRGB' && c.comps.length === 3 && c.comps.every(v => v > 0.95)) ||
+        (c.space === 'DeviceGray' && c.comps[0] > 0.95);
+      if (isWhite && c.sizePt < 9){
+        flagged = true;
+        add('warn', G5, 'Mały tekst biały / wybierany: ' + fmt(c.sizePt) + ' pt',
+          'Ok. ' + c.chars + ' znaków w bieli (0% farby). Jeśli leży na ciemnym tle, przy &lt; 9 pt litery mogą się zalewać; ' +
+          'upewnij się też, że nie ma włączonego overprintu (biały overprint znika w druku). Tła pod tekstem moduł nie mierzy.');
+      }
+      if (c.space === 'DeviceRGB'){
+        flagged = true;
+        add('err', G5, 'Tekst w kolorze RGB (' + fmt(c.sizePt) + ' pt)',
+          'Kolor <span class="mono">' + colorTxt(c) + '</span>, ok. ' + c.chars + ' znaków — wymaga konwersji do CMYK; mały tekst po konwersji często ląduje na kilku płytach.');
+      }
+    }
+    if (minSize != null && minSize < 6)
+      add('warn', G5, 'Najmniejszy tekst ma tylko ' + fmt(minSize) + ' pt',
+        'Poniżej ok. 6 pt czytelność w druku offsetowym jest ryzykowna, zwłaszcza w kolorze lub bieli na tle.');
+    if (!flagged)
+      add('ok', G5, 'Małe czcionki i kolory tekstu bez zastrzeżeń',
+        'Wykryto <span class="mono">' + visibleChars + ' znaków</span> tekstu wektorowego, najmniejszy rozmiar ' +
+        '<span class="mono">' + (minSize != null ? fmt(minSize) + ' pt' : '—') + '</span>. Brak tekstu &lt; 9 pt w kolorze ' +
+        'wieloskładnikowym i brak kolorów tekstu powyżej TAC ' + tacLimit + '%.');
+    else if (minSize != null)
+      add('info', G5, 'Statystyka tekstu wektorowego',
+        '<span class="mono">' + visibleChars + ' znaków</span>, najmniejszy rozmiar <span class="mono">' + fmt(minSize) +
+        ' pt</span>, kombinacji rozmiar+kolor: ' + comboList.length + '.');
+  }
+
+  /* ---------- 6. inne ---------- */
+  const G6 = 'Inne';
+  if (A.flags.deviceRGB && !A.images.some(im => im.cs.kind === 'rgb'))
+    add('warn', G6, 'W pliku występuje DeviceRGB',
+      'Znaleziono przestrzeń DeviceRGB poza obrazami (np. wektory/tekst). Do druku CMYK wymaga konwersji.');
+  else if (!A.flags.deviceRGB)
+    add('ok', G6, 'Brak DeviceRGB w pliku', 'Nie wykryto przestrzeni RGB w słownikach ani kolorach tekstu.');
+  if (A.flags.transparency)
+    add('info', G6, 'Wykryto przezroczystość (SMask / grupa Transparency)',
+      'Wymaga spłaszczenia (flattening) w RIP-ie; przy PDF/X-1a jest niedozwolona, przy PDF/X-4 dopuszczalna. Sprawdź, czy efekty (cienie, mieszanie) wyglądają poprawnie po spłaszczeniu.');
+  if (A.flags.overprint)
+    add('info', G6, 'Wykryto overprint (OP/op = true)',
+      'Nadruk jest czasem zamierzony (np. czarne napisy na tle), ale biały lub jasny overprint znika w druku. Zweryfikuj podgląd nadruku.');
+  if (A.flags.outputIntent)
+    add('ok', G6, 'OutputIntent obecny' + (A.flags.pdfx ? ' (PDF/X: ' + esc(A.flags.pdfx) + ')' : ''),
+      'Plik deklaruje docelowy profil wyjściowy' + (A.flags.pdfx ? ' i wersję PDF/X' : '') + '.');
+  else
+    add('info', G6, 'Brak OutputIntent' + (A.flags.pdfx ? '' : ' i deklaracji PDF/X'),
+      'Plik nie deklaruje profilu docelowego (np. FOGRA39 / ISO Coated v2). Dla drukarni to informacja, niekoniecznie błąd — ale eksport PDF/X z OutputIntent usuwa zgadywanie.');
+  if (A.encrypted)
+    add('warn', G6, 'Plik jest zaszyfrowany (/Encrypt)',
+      'Zabezpieczenia mogą blokować impozycję w drukarni. Wyślij wersję bez hasła i ograniczeń.');
+  add('info', G6, 'Metadane pliku',
+    'PDF <span class="mono">' + esc(A.version || '?') + '</span>, rozmiar <span class="mono">' + fmt(A.fileSize/1048576,2) +
+    ' MB</span>, stron: <span class="mono">' + A.pageCount + '</span>. Kontrola: TAC ≤ ' + tacLimit + '%, obrazy ≥ ' + minPpi + ' ppi.');
+
+  state.reportItems = items;
+  renderReport(items, A, tacLimit, minPpi);
+}
+
+const LEVEL_LABEL = {ok:'OK', warn:'UWAGA', err:'BŁĄD', info:'INFO'};
+function renderReport(items, A, tacLimit, minPpi){
+  const counts = {ok:0, warn:0, err:0, info:0};
+  items.forEach(i => counts[i.level]++);
+  let verdictClass, verdictTitle, verdictSub;
+  if (counts.err > 0){
+    verdictClass = 'bad';
+    verdictTitle = 'Nie gotowy do druku — ' + counts.err + ' ' + (counts.err===1?'błąd':'błędów') + ' do poprawy';
+    verdictSub = 'Popraw pozycje oznaczone jako BŁĄD i wgraj plik ponownie. Uwagi warto przejrzeć, ale nie muszą blokować druku.';
+  } else if (counts.warn > 0){
+    verdictClass = 'mid';
+    verdictTitle = 'Można drukować po przejrzeniu uwag (' + counts.warn + ')';
+    verdictSub = 'Nie wykryto błędów krytycznych, ale uwagi poniżej mogą wpłynąć na efekt lub wymagać potwierdzenia w drukarni.';
+  } else {
+    verdictClass = 'good';
+    verdictTitle = 'Wygląda na gotowy do druku';
+    verdictSub = 'Wszystkie wykonane kontrole przeszły przy progach TAC ≤ ' + tacLimit + '% i obrazach ≥ ' + minPpi + ' ppi.';
+  }
+  let html = '<div class="verdict ' + verdictClass + '">' +
+    '<div class="v-title">' + esc(verdictTitle) + '</div>' +
+    '<div class="v-sub">' + esc(verdictSub) + '</div>' +
+    '<div class="counts">' +
+      '<span class="count err">Błędy: ' + counts.err + '</span>' +
+      '<span class="count warn">Uwagi: ' + counts.warn + '</span>' +
+      '<span class="count ok">OK: ' + counts.ok + '</span>' +
+      '<span class="count info">Info: ' + counts.info + '</span>' +
+    '</div></div>';
+
+  html += '<div class="report">';
+  let lastGroup = null;
+  for (const item of items){
+    if (item.group !== lastGroup){ html += '<h3>' + esc(item.group) + '</h3>'; lastGroup = item.group; }
+    html += '<div class="item"><span class="badge ' + item.level + '">' + LEVEL_LABEL[item.level] + '</span>' +
+      '<div><div class="t">' + esc(item.title) + '</div><div class="d">' + item.detail + '</div></div></div>';
+  }
+
+  if (A.images.length){
+    html += '<h3>Tabela obrazów</h3><div class="table-scroll"><table class="data"><thead><tr>' +
+      '<th>Obiekt</th><th>Piksele</th><th>Przestrzeń</th><th>bpc</th><th>Filtr</th><th>Efektywne ppi</th><th>TAC max / p99</th>' +
+      '</tr></thead><tbody>';
+    for (const im of A.images){
+      html += '<tr><td>#' + im.ref + '</td><td>' + im.width + '×' + im.height + '</td><td>' + esc(im.cs.label) +
+        '</td><td>' + (im.bpc || '—') + '</td><td>' + esc(im.filter) + '</td><td>' +
+        (im.ppiX != null ? fmt0(im.ppiX) + '×' + fmt0(im.ppiY) + (im.ppiEstimated ? ' (szac.)' : '') : 'nie zmierzono') +
+        '</td><td>' + (im.tac ? im.tac.max + '% / ' + im.tac.p99 + '%' : esc(im.tacNote || 'nie zmierzono')) + '</td></tr>';
+    }
+    html += '</tbody></table></div>';
+  }
+  if (A.fonts.length){
+    html += '<h3>Tabela fontów</h3><div class="table-scroll"><table class="data"><thead><tr>' +
+      '<th>Font</th><th>Typ</th><th>Osadzony</th><th>Subset</th></tr></thead><tbody>';
+    for (const f of A.fonts){
+      html += '<tr><td>' + esc(f.name) + '</td><td>' + esc(f.subtype || '—') + '</td><td>' +
+        (f.embedded ? 'tak' : 'NIE') + '</td><td>' + (f.subset ? 'tak' : 'nie') + '</td></tr>';
+    }
+    html += '</tbody></table></div>';
+  }
+  html += '</div>';
+  $('#reportArea').innerHTML = html;
+  $('#reportSub').textContent = A.fileName;
+  $('#reportActions').style.display = 'flex';
+}
+
+$('#downloadReport').addEventListener('click', () => {
+  const A = state.analysis;
+  if (!A) return;
+  const strip = h => h.replace(/<[^>]+>/g, '').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+  let md = '# Raport preflightu — ulotka A3 składana do A4\n\n' +
+    '- Plik: ' + A.fileName + '\n- Rozmiar: ' + fmt(A.fileSize/1048576,2) + ' MB, PDF ' + (A.version||'?') +
+    ', stron: ' + A.pageCount + '\n- Układ: ' + modeLabel(A.mode) +
+    '\n- Progi: TAC ≤ ' + $('#tacSelect').value + '%, obrazy ≥ ' + $('#ppiInput').value + ' ppi\n\n';
+  let lastGroup = null;
+  for (const item of state.reportItems){
+    if (item.group !== lastGroup){ md += '\n## ' + item.group + '\n\n'; lastGroup = item.group; }
+    md += '- **[' + LEVEL_LABEL[item.level] + '] ' + item.title + '** — ' + strip(item.detail) + '\n';
+  }
+  if (A.images.length){
+    md += '\n## Tabela obrazów\n\n| Obiekt | Piksele | Przestrzeń | bpc | Filtr | ppi | TAC max/p99 |\n|---|---|---|---|---|---|---|\n';
+    for (const im of A.images)
+      md += '| #' + im.ref + ' | ' + im.width + '×' + im.height + ' | ' + im.cs.label + ' | ' + (im.bpc||'—') +
+        ' | ' + im.filter + ' | ' + (im.ppiX!=null ? fmt0(im.ppiX)+'×'+fmt0(im.ppiY)+(im.ppiEstimated?' (szac.)':'') : 'nie zmierzono') +
+        ' | ' + (im.tac ? im.tac.max+'% / '+im.tac.p99+'%' : (im.tacNote||'nie zmierzono')) + ' |\n';
+  }
+  md += '\n_Preflight wstępny w przeglądarce — nie jest to certyfikowana walidacja PDF/X._\n';
+  const blob = new Blob([md], {type:'text/markdown;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'preflight-' + A.fileName.replace(/\.pdf$/i,'') + '.md';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+});
+</script>
+
+</body>
+</html>
